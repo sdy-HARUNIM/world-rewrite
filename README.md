@@ -73,3 +73,34 @@ src/
 - [ROADMAP.md](ROADMAP.md) — 공개 개발 로드맵 요약
 
 로컬 환경 설정과 비밀 정보는 커밋하지 않습니다. 라이선스는 이 작업에서 선정하지 않았습니다.
+
+## GitHub Pages 배포
+
+예상 공개 주소는 <https://sdy-harunim.github.io/world-rewrite/>입니다. 최초 배포가 성공하면
+GitHub Actions의 배포 결과 또는 저장소의 Pages 설정에서 실제 주소를 확인할 수 있습니다.
+개발 서버와 빌드 미리보기에서도 `/world-rewrite/` 경로로 접속합니다.
+새 정적 리소스에는 Vite의 `import`를 사용하고, `public/` 파일의 URL을 코드에서 만들 때는
+`import.meta.env.BASE_URL`을 사용합니다.
+
+`main` 대상 PR에서는 의존성 설치, 타입 검사, 테스트, 빌드가 실행됩니다.
+`main`에 변경이 병합되거나 `main`에서 워크플로를 수동 실행하면 같은 검증을 거쳐
+`dist/`를 GitHub Pages에 배포합니다.
+
+### 첫 배포 설정과 확인
+
+1. 저장소의 **Settings → Pages → Build and deployment → Source**에서 **GitHub Actions**를 선택합니다.
+   이미 선택되어 있다면 그대로 둡니다. 아이폰 Safari에서 Settings가 보이지 않으면 주소창의
+   페이지 메뉴에서 **데스크탑 웹 사이트 요청**을 선택합니다.
+2. PR을 검토하고 `main`에 병합합니다. 이 저장소에 포함된 **GitHub Pages** 워크플로가 실행됩니다.
+3. 저장소의 **Actions → GitHub Pages**에서 병합 후 `main` 커밋에 해당하는 실행을 엽니다.
+   **Validate and build**에서 설치·타입 검사·테스트·빌드와 Pages artifact 업로드가 성공했는지 확인합니다.
+   **Deploy to GitHub Pages**가 성공하면 배포 결과에 표시된 공개 주소를 확인합니다.
+4. 실행에 실패하면 Actions에서 실패한 단계의 로그를 확인합니다. Pages 설정 전에 실행이 실패했다면
+   설정을 완료한 뒤 해당 `main` 실행의 **Re-run all jobs**를 선택합니다. 또는 **Run workflow**에서
+   `main`을 선택해 다시 실행합니다.
+
+### 아이폰 Safari 확인
+
+배포 결과에 표시된 주소를 Safari의 개인정보 보호 브라우징에서 엽니다. ChatGPT나 GitHub에
+로그인하지 않아도 접속되는지, `WORLD : REWRITE`와 `V0.1.0 DEV`가 스타일과 함께 보이는지
+확인합니다. 흰 화면, 로딩 오류, 화면 잘림, 가로 스크롤이 발생하는지도 확인합니다.
