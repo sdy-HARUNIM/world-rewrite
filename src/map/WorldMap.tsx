@@ -1,22 +1,59 @@
+import { memo, useMemo, type Ref } from 'react';
 import type { WorldState } from '../world/schema';
+import anchors from '../data/map/markers.json';
 import { territoryColors } from './colors';
-import { gridPath, height, width, type ProjectedUnit } from './projection';
+import { home, transform, type Camera } from './camera';
+import { displayedCountry, emptySelection, type Selection } from './selection';
+import { gridPath, height, projectLocation, width, type ProjectedUnit } from './projection';
 
-export function WorldMap({ units, world }: { units: ProjectedUnit[]; world: WorldState }) {
+interface MapData { units: ProjectedUnit[]; world: WorldState }
+const Land = memo(function Land({ units, world }: MapData) {
   const fills = territoryColors(world);
-  return (
-    <svg className="world-map" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMidYMid meet"
-      role="img" aria-labelledby="map-title map-description">
-      <title id="map-title">전 세계 지리 구획</title>
-      <desc id="map-description">남극을 포함한 세계의 육지와 바다. 일반 영토는 현재 소유국 색상으로 표시합니다. 일부 혼합·분쟁 지역은 대표 국가 색상이나 중립색으로 표시하며 법적 귀속은 별도로 기록합니다.</desc>
+  return <g className="map-land" fillRule="evenodd" strokeLinejoin="round">
+    {units.map(({ id, d }) => {
+      const fill = fills.get(id);
+      if (!fill) throw new Error('Missing territory for ' + id);
+      return <path key={id} data-unit={id} d={d} fill={fill} vectorEffect="non-scaling-stroke" />;
+    })}
+  </g>;
+});
+
+const Highlights = memo(function Highlights({ units, world, selection }: MapData & { selection: Selection }) {
+  const paths = useMemo(() => new Map(units.map(u => [u.id, u.d])), [units]);
+  const selected = world.territories.find(t => t.id === selection.selectedTerritoryId);
+  const related = selection.selectedCountryId === null ? [] : world.territories.filter(t =>
+    t !== selected && displayedCountry(t) === selection.selectedCountryId);
+  return <g className="highlights" pointerEvents="none" fill="none" strokeLinejoin="round">
+    {related.map(t => <path key={t.id} data-highlight="country" d={paths.get(t.geometryId)}
+      stroke="white" strokeWidth="1.6" vectorEffect="non-scaling-stroke" />)}
+    {selected && <path data-highlight="territory" d={paths.get(selected.geometryId)}
+      stroke="#ffd66e" strokeWidth="2" vectorEffect="non-scaling-stroke" />}
+  </g>;
+});
+
+const markers = anchors.map(a => ({ ...a, position: projectLocation(a.longitude, a.latitude) }));
+const Markers = memo(function Markers({ scale }: { scale: number }) {
+  return <g className="map-markers">{markers.map(m => <g key={m.countryId}
+    data-marker={m.countryId} data-geometry={m.geometryId} transform={'translate(' + m.position.join(' ') + ')'}>
+    <circle className="marker-hit" r={11 / scale} fill="transparent" />
+    <circle r={2.25 / scale} fill="#23333a" stroke="#f4f2df" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+  </g>)}</g>;
+});
+
+interface Props extends MapData {
+  selection?: Selection; camera?: Camera; screenScale?: number; svgRef?: Ref<SVGSVGElement>;
+}
+
+export function WorldMap({ units, world, selection = emptySelection, camera = home, screenScale = 1, svgRef }: Props) {
+  return <svg ref={svgRef} className="world-map" viewBox={'0 0 ' + width + ' ' + height}
+    preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="map-title map-description">
+    <title id="map-title">전 세계 지리 구획</title>
+    <desc id="map-description">일반 영토는 소유국 색상, 혼합·분쟁 지역은 대표색 또는 중립색입니다. 흰 선은 선택 국가의 표시 구획, 금색 선은 직접 선택한 영토입니다. 국가 검색으로도 선택할 수 있습니다.</desc>
+    <g className="camera-layer" transform={transform(camera)}>
       <path className="map-grid" d={gridPath} />
-      <g className="map-land" fillRule="evenodd" strokeLinejoin="round">
-        {units.map(({ id, d }) => {
-          const fill = fills.get(id);
-          if (!fill) throw new Error(`Missing territory for ${id}`);
-          return <path key={id} data-unit={id} d={d} fill={fill} vectorEffect="non-scaling-stroke" />;
-        })}
-      </g>
-    </svg>
-  );
+      <Land units={units} world={world} />
+      <Highlights units={units} world={world} selection={selection} />
+      <Markers scale={screenScale * camera.k} />
+    </g>
+  </svg>;
 }

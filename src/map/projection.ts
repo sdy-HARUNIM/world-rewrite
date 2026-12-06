@@ -5,6 +5,7 @@ import type { MapUnit, UnitGeometry } from './validation';
 export const width = 1000;
 export const height = 500;
 const projection = geoEquirectangular().fitExtent([[8, 4], [width - 8, height - 4]], { type: 'Sphere' });
+export const projectLocation = (longitude: number, latitude: number) => projection([longitude, latitude])!;
 const path = geoPath(projection).digits(4);
 export const gridPath = path(geoGraticule().step([30, 30])())!;
 
