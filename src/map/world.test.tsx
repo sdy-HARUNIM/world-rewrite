@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs';
 import type { Polygon, Position } from 'geojson';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { projectGeometry, projectUnit, unitColor } from './projection';
+import { projectGeometry, projectUnit } from './projection';
 import { validateWorld } from './validation';
+import { territoryColors } from './colors';
+import { createInitialWorld } from '../world/state';
 import { WorldMap } from './WorldMap';
 
 const bytes = readFileSync(new URL('../data/map/world.geojson', import.meta.url));
@@ -12,6 +14,7 @@ const data: unknown = JSON.parse(bytes.toString());
 validateWorld(data);
 const units = data.features;
 const projected = units.map(projectUnit);
+const world = createInitialWorld();
 const byCode = new Map(units.map((u, index) => [u.properties.GU_A3, projected[index]!.d]));
 
 // Sample the emitted straight-line SVG subpaths using the renderer's even-odd
@@ -133,13 +136,18 @@ describe('spherical geometry to SVG', () => {
     expect(filled(byCode.get('FXX')!, -53.2, 4)).toBe(false);
   });
 
-  it('assigns reproducible colors by render ID independently of feature order', () => {
-    for (const p of [...projected].reverse()) expect(unitColor(p.id)).toBe(p.fill);
-    expect(new Set(projected.map(p => p.fill)).size).toBeGreaterThan(1);
+  it('assigns reproducible country colors independently of feature order', () => {
+    const fills = territoryColors(world);
+    const reordered = createInitialWorld();
+    reordered.territories.reverse();
+    reordered.countries.reverse();
+    expect(territoryColors(reordered)).toEqual(fills);
+    for (const p of projected) expect(fills.get(p.id)).toMatch(/^#[0-9a-f]{6}$/);
+    expect(new Set(fills.values()).size).toBeGreaterThan(1);
   });
 
   it('renders every real unit and ring, including the smallest source parts', () => {
-    const svg = renderToStaticMarkup(<WorldMap units={projected} />);
+    const svg = renderToStaticMarkup(<WorldMap units={projected} world={world} />);
     expect(svg.match(/data-unit=/g)).toHaveLength(265);
     expect(svg).not.toMatch(/NaN|Infinity| d=""/);
     units.forEach(({geometry}, i) => {
