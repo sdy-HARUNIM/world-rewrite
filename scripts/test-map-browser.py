@@ -1,6 +1,8 @@
 """Production preview checks using Python Playwright and a local Chromium."""
 import argparse
 import json
+import re
+import time
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -51,6 +53,126 @@ def screenshot(page, name):
         page.screenshot(path=args.screenshots / (name + ".png"))
 
 
+def check_retry(browser):
+    world = json.loads((Path(__file__).resolve().parents[1] / "src/data/map/world.geojson").read_text())
+    features = world["features"]
+    replacement = features[1:] + [dict(features[0], id="ne-777",
+                                         properties=dict(features[0]["properties"], NE_ID=777))]
+    issues = [
+        ("network", lambda route: route.abort()),
+        ("404", lambda route: route.fulfill(status=404)),
+        ("JSON", lambda route: route.fulfill(body="{")),
+        ("missing", lambda route: route.fulfill(json=dict(world, features=features[1:]))),
+        ("substituted", lambda route: route.fulfill(json=dict(world, features=replacement))),
+    ]
+    for issue, reject in issues:
+        page = browser.new_page()
+        requests, diagnostics = [], []
+        page.on("console", lambda msg: diagnostics.append(msg.text) if msg.type == "error" else None)
+        def route_map(route):
+            requests.append(route.request.url)
+            if len(requests) <= 2:
+                reject(route)
+            else:
+                route.continue_()
+        page.route("**/*.geojson", route_map)
+        page.goto(args.url + "?diagnostics=1")
+        retry = button(page, "다시 시도")
+        for _ in range(2):
+            expect(page.get_by_text("지도 로딩에 실패했습니다.")).to_be_visible()
+            expect(page.locator(".world-map")).to_have_count(0)
+            retry.evaluate("button => { button.click(); button.click(); }")
+        layout(page)
+        assert len(requests) == 3, (issue, requests)
+        if issue in ("missing", "substituted"):
+            assert any(features[0]["id"] in msg for msg in diagnostics)
+        if issue == "substituted":
+            assert any("Unexpected: ne-777" in msg for msg in diagnostics)
+        page.locator(".diagnostics summary").click()
+        result = page.get_by_role("textbox", name="진단 결과")
+        expect(result).to_have_value(re.compile("최근 재시도 #2 fetch"))
+        page.close()
+    return len(issues)
+
+
+def check_diagnostics(browser):
+    context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True,
+                                  permissions=["clipboard-read", "clipboard-write"])
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+    page.on("requestfailed", lambda request: errors.append(request.url))
+    page.on("response", lambda response: errors.append(response.url) if response.status >= 400 else None)
+    page.goto(args.url + "?diagnostics=1")
+    layout(page)
+    summary = page.locator(".diagnostics summary")
+    summary.click()
+    result = page.get_by_role("textbox", name="진단 결과")
+    expect(result).to_have_value(re.compile(r"첫 프레임 [0-9.]+ ms"))
+    expect(result).to_have_value(re.compile("최초 로딩 fetch"))
+    expect(result).to_have_value(re.compile("지도 조작 미측정"))
+    button(page, "측정 시작").click()
+    expect(summary).to_contain_text("측정 중")
+    summary.click()
+    button(page, "확대").click()
+    client = context.new_cdp_session(page)
+    zoom = page.locator(".camera-layer")
+    start_transform = zoom.get_attribute("transform")
+    box = page.locator(".world-map").bounding_box()
+    x = box["x"] + box["width"] / 2
+    y = box["y"] + box["height"] / 2
+
+    for _ in range(6):
+        touch(client, "touchStart", (1, (x-40, y)), (2, (x+40, y)))
+        for delta in range(1, 26):
+            touch(client, "touchMove", (1, (x-40-delta, y)), (2, (x+40+delta, y)))
+        for delta in range(25, 0, -1):
+            touch(client, "touchMove", (1, (x-40-delta, y)), (2, (x+40+delta, y)))
+        touch(client, "touchEnd", (1, (x-41, y)))
+        for offset in range(4, 26, 3):
+            touch(client, "touchMove", (2, (x+41+offset, y+offset)))
+        touch(client, "touchEnd")
+        # An idle gap between segments must not become a long frame.
+        time.sleep(.16)
+    expect(zoom).not_to_have_attribute("transform", start_transform)
+    button(page, "전체 보기").click()
+    for _ in range(10):
+        tap(page, -102, 41)
+        expect(page.locator(".territory-details h3")).to_contain_text("United States")
+        button(page, "선택 해제").click()
+        search(page, "대한민국")
+        expect(page.locator(".details-bar h2")).to_have_text("대한민국")
+        button(page, "선택 해제").click()
+    summary.click()
+    button(page, "측정 종료").click()
+    expect(result).to_have_value(re.compile(r"지도 조작 [0-9.]+ FPS"))
+    expect(result).to_have_value(re.compile(r"선택 반응 중앙값 .* / 20개"))
+    report = result.input_value()
+    button(page, "결과 복사").click()
+    expect(page.get_by_text("복사했습니다.", exact=True)).to_be_visible()
+    assert page.evaluate("navigator.clipboard.readText()") == result.input_value()
+    screenshot(page, "diagnostics")
+    page.set_viewport_size({"width": 844, "height": 390})
+    layout(page)
+    screenshot(page, "diagnostics-landscape")
+    page.evaluate("""Object.defineProperty(navigator, 'clipboard', { configurable: true,
+      value: { writeText: () => Promise.reject(new Error('Clipboard unavailable')) } })""")
+    button(page, "결과 복사").click()
+    expect(page.get_by_text("자동 복사에 실패했습니다.", exact=False)).to_be_visible()
+    expect(result).to_be_focused()
+    assert result.evaluate("e => e.selectionEnd > e.selectionStart")
+    button(page, "초기화").click()
+    expect(result).to_have_value(re.compile("선택 반응 미측정"))
+    expect(result).to_have_value(re.compile("최초 로딩 fetch"))
+    page.reload()
+    layout(page)
+    expect(summary).to_contain_text("측정 대기")
+    assert not errors, errors
+    context.close()
+    return report
+
+
 with sync_playwright() as pw:
     import shutil
     browser = pw.chromium.launch(executable_path=shutil.which(args.chromium), args=["--no-sandbox", "--disable-dev-shm-usage"])
@@ -63,6 +185,9 @@ with sync_playwright() as pw:
     page.on("request", lambda req: requests.append(req.url))
     page.goto(args.url)
     page.locator(".world-map").wait_for()
+    expect(page.locator(".diagnostics")).to_have_count(0)
+    expect(page.get_by_role("link", name="국기 출처 및 라이선스")).to_have_attribute(
+        "href", "https://github.com/sdy-HARUNIM/world-rewrite/blob/main/src/data/flags/SOURCE.md")
     for width, height in [(320, 568), (390, 844), (430, 932), (844, 390), (1280, 800)]:
         page.set_viewport_size({"width": width, "height": height})
         layout(page)
@@ -204,6 +329,15 @@ with sync_playwright() as pw:
     page.route("**/flags/fp-jp.svg", lambda route: route.abort())
     search(page,"일본")
     expect(page.get_by_text("국기 없음",exact=True)).to_be_visible()
-    print(json.dumps({"chromium":browser.version,"viewports":5,"selection_commit_ms":delays,
+    search(page, "대한민국")
+    expect(page.locator(".flag")).to_have_attribute("src", "/world-rewrite/flags/fp-kr.svg")
+    page.wait_for_function("document.querySelector('.flag').naturalWidth > 0")
+    page.close()
+    retry_cases = check_retry(browser)
+    report = check_diagnostics(browser)
+    if args.screenshots:
+        (args.screenshots / "diagnostics.txt").write_text(report, encoding="utf-8")
+    print(report)
+    print(json.dumps({"retry_cases":retry_cases,"chromium":browser.version,"viewports":5,"selection_commit_ms":delays,
                       "healthy_errors":0,"image_failure_fallback":True},ensure_ascii=False))
     browser.close()

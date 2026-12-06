@@ -60,3 +60,12 @@ export function validateWorld(value: unknown): asserts value is WorldData {
     }
   }
 }
+
+export function validateInitialGeometry(data: WorldData, expected: ReadonlySet<string>) {
+  const actual = new Set(data.features.map(unit => unit.id));
+  const missing = [...expected].filter(id => !actual.has(id));
+  const unexpected = [...actual].filter(id => !expected.has(id));
+  if (missing.length || unexpected.length) {
+    throw new Error(`Initial map unit mismatch. Missing: ${missing.join(', ') || 'none'}. Unexpected: ${unexpected.join(', ') || 'none'}.`);
+  }
+}

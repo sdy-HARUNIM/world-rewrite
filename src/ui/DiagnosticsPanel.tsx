@@ -1,0 +1,105 @@
+import { useEffect, useRef, useState } from 'react';
+import { version } from '../../package.json';
+import { FRAME_LIMIT, INPUT_GAP_MS, LONG_FRAME_MS, MapDiagnostics, SELECTION_LIMIT } from '../map/diagnostics';
+import type { LoadTiming } from '../map/loadWorld';
+
+const ms = (value: number | null) => value === null ? '미측정' : value.toFixed(1) + ' ms';
+
+function loadLine(load?: LoadTiming) {
+  if (!load) return '미측정';
+  const source = load.source === 'cache' ? '준비된 경로 재사용' : 'fetch (브라우저 HTTP 캐시 사용 가능)';
+  return `${source}, ${load.succeeded ? '성공' : '실패'} / 요청~JSON ${ms(load.fetchMs)} / 검증·경로 ${ms(load.prepareMs)}`;
+}
+
+function report(diagnostics: MapDiagnostics, firstDisplayMs: number | null) {
+  const { frame, selection, fps, durationMs, longFrames, limited } = diagnostics.snapshot();
+  const orientation = matchMedia('(orientation: landscape)').matches ? '가로' : '세로';
+  const retry = diagnostics.latestRetry;
+  return [
+    `WORLD : REWRITE V${version} DEV`,
+    `빌드 커밋 ${import.meta.env.VITE_BUILD_SHA || '미확인 (직접 기록 가능)'}`,
+    `측정 시작 ${diagnostics.started ?? '미측정'} / 결과 확인 ${new Date().toISOString()}`,
+    `뷰포트 ${innerWidth} × ${innerHeight} CSS px (${orientation})`,
+    `지도 조작 ${fps === null ? '미측정 (0개 표본)' :
+      `${fps.toFixed(1)} FPS / 간격 P95 ${ms(frame!.p95)} / 긴 프레임 ${longFrames}회 / ${frame!.count}개 / 유효 시간 ${(durationMs / 1000).toFixed(2)} s`}`,
+    `선택 반응 ${selection === null ? '미측정 (0개 표본)' :
+      `중앙값 ${ms(selection.median)} / P95 ${ms(selection.p95)} / 최대 ${ms(selection.max)} / ${selection.count}개`}`,
+    `최초 로딩 ${loadLine(diagnostics.initialLoad)}`,
+    `최근 재시도 ${retry ? `#${retry.attempt} ${loadLine(retry)}` : '미측정'}`,
+    `탐색 시작~지도 DOM 반영 후 첫 프레임 ${ms(firstDisplayMs)}`,
+    `표본 한도 프레임 ${FRAME_LIMIT}개, 선택 ${SELECTION_LIMIT}개${limited ? ' (한도 도달, 이후 표본 제외)' : ''}`,
+    '',
+    `FPS는 드래그·핀치 중 카메라 rAF 간격 수 ÷ 합계 시간입니다. 입력 간격 ${INPUT_GAP_MS} ms 초과, 포인터 구간 종료 및 백그라운드에서 기준을 끊습니다. 긴 프레임은 ${LONG_FRAME_MS} ms 초과입니다. P95는 순위 올림을 사용합니다.`,
+    '선택은 지도·검색의 새 국가/영토 확정부터 강조·정보창 DOM 반영 이후 rAF까지입니다. 국기 로딩은 제외합니다.',
+    'fetch 시작부터 JSON 파싱 완료까지와, 이후 지형 검증부터 SVG 경로 준비 완료까지를 각각 측정합니다.',
+    '브라우저 타이밍 추정치입니다. 물리적 화면 출력의 FPS나 지연 시간은 별도 계측이 필요합니다.',
+  ].join('\n');
+}
+
+export function DiagnosticsPanel({ diagnostics, firstDisplayMs }: { diagnostics: MapDiagnostics; firstDisplayMs: number | null }) {
+  const [measuring, setMeasuring] = useState(false);
+  const [result, setResult] = useState('');
+  const [copyStatus, setCopyStatus] = useState('');
+  const resultField = useRef<HTMLTextAreaElement>(null);
+  const copyVersion = useRef(0);
+
+  useEffect(() => {
+    function visibility() { if (document.hidden) diagnostics.interrupt(); }
+    document.addEventListener('visibilitychange', visibility);
+    const hide = () => diagnostics.interrupt();
+    window.addEventListener('pagehide', hide);
+    return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pagehide', hide);
+      diagnostics.stop();
+      copyVersion.current++;
+    };
+  }, [diagnostics]);
+
+  function start() {
+    copyVersion.current++;
+    diagnostics.start();
+    setMeasuring(true);
+    setResult('');
+    setCopyStatus('');
+  }
+
+  function finish(reset: boolean) {
+    copyVersion.current++;
+    if (reset) diagnostics.reset();
+    else diagnostics.stop();
+    setMeasuring(false);
+    setResult(report(diagnostics, firstDisplayMs));
+    setCopyStatus('');
+  }
+
+  async function copy() {
+    const text = report(diagnostics, firstDisplayMs);
+    const operation = ++copyVersion.current;
+    setResult(text);
+    setCopyStatus('');
+    try {
+      await navigator.clipboard.writeText(text);
+      if (operation === copyVersion.current) setCopyStatus('복사했습니다.');
+    } catch {
+      if (operation !== copyVersion.current) return;
+      resultField.current?.focus();
+      resultField.current?.select();
+      setCopyStatus('자동 복사에 실패했습니다. 아래 결과를 선택해 복사하세요.');
+    }
+  }
+
+  return <details className="diagnostics">
+    <summary>성능 진단 · {measuring ? '측정 중' : diagnostics.started ? '측정 종료' : '측정 대기'}</summary>
+    <div className="diagnostics-body">
+      <div className="diagnostics-actions">
+        <button type="button" disabled={measuring} onClick={start}>측정 시작</button>
+        <button type="button" disabled={!measuring} onClick={() => finish(false)}>측정 종료</button>
+        <button type="button" onClick={() => finish(true)}>초기화</button>
+        <button type="button" disabled={measuring} onClick={() => void copy()}>결과 복사</button>
+      </div>
+      <p role="status">{copyStatus}</p>
+      {!measuring && <textarea ref={resultField} readOnly aria-label="진단 결과" value={result || report(diagnostics, firstDisplayMs)} />}
+    </div>
+  </details>;
+}
