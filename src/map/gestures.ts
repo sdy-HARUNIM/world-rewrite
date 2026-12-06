@@ -51,6 +51,6 @@ export class Gestures {
     return !!contact && !contact.moved && time - contact.time <= TAP_DURATION;
   }
 
-  cancel(id: number) { this.contacts.delete(id); }
+  cancel(id: number) { return this.contacts.delete(id); }
   reset() { this.contacts.clear(); }
 }

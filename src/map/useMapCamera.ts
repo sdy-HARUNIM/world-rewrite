@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { constrain, home, navigate, type Point } from './camera';
 import { Gestures } from './gestures';
+import type { MapDiagnostics } from './diagnostics';
 
-export function useMapCamera(onTap: (target: Element, point: Point) => void) {
+export function useMapCamera(onTap: (target: Element, point: Point) => void, diagnostics?: MapDiagnostics) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [camera, setCamera] = useState(home);
   const [screenScale, setScreenScale] = useState(1);
@@ -14,21 +15,36 @@ export function useMapCamera(onTap: (target: Element, point: Point) => void) {
   useEffect(() => {
     const svg = svgRef.current!;
     let frame = 0;
-    function paint() {
-      if (!frame) frame = requestAnimationFrame(() => { frame = 0; setCamera(current.current); });
+    let gestureFrame = false;
+    function paint(fromGesture = false) {
+      if (fromGesture && diagnostics?.active && !document.hidden) {
+        diagnostics.motion(performance.now());
+        gestureFrame = true;
+      }
+      if (!frame) frame = requestAnimationFrame(now => {
+        frame = 0;
+        if (gestureFrame) diagnostics?.frame(now);
+        gestureFrame = false;
+        setCamera(current.current);
+      });
     }
-    function move(from: Point, to: Point, factor: number) {
+    function endMotion() {
+      gestureFrame = false;
+      diagnostics?.endMotion();
+    }
+    function move(from: Point, to: Point, factor: number, fromGesture = false) {
       const matrix = svg.getScreenCTM();
       if (!matrix) return;
       const inverse = matrix.inverse();
       const root = (p: Point) => new DOMPoint(p.x, p.y).matrixTransform(inverse);
       current.current = navigate(current.current, root(from), root(to), factor, viewport.current);
-      paint();
+      paint(fromGesture);
     }
-    const gestures = new Gestures(move);
+    const gestures = new Gestures((from, to, factor) => move(from, to, factor, true));
     const client = (e: PointerEvent) => ({ x: e.clientX, y: e.clientY });
     function down(e: PointerEvent) {
       if (e.button !== 0) return;
+      endMotion();
       gestures.down(e.pointerId, client(e), e.timeStamp);
       svg.setPointerCapture(e.pointerId);
     }
@@ -41,9 +57,10 @@ export function useMapCamera(onTap: (target: Element, point: Point) => void) {
         const target = document.elementFromPoint(e.clientX, e.clientY);
         if (target && svg.contains(target)) tap.current(target, client(e));
       }
+      endMotion();
       if (svg.hasPointerCapture(e.pointerId)) svg.releasePointerCapture(e.pointerId);
     }
-    function cancel(e: PointerEvent) { gestures.cancel(e.pointerId); }
+    function cancel(e: PointerEvent) { if (gestures.cancel(e.pointerId)) endMotion(); }
     function wheel(e: WheelEvent) {
       e.preventDefault();
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? svg.clientHeight : 1;
@@ -55,6 +72,7 @@ export function useMapCamera(onTap: (target: Element, point: Point) => void) {
       const scale = svg.getScreenCTM()?.a;
       if (!scale || !rect.width || !rect.height) return;
       gestures.reset();
+      endMotion();
       viewport.current = { width: rect.width / scale, height: rect.height / scale };
       current.current = constrain(current.current, viewport.current);
       setScreenScale(scale);
@@ -73,6 +91,7 @@ export function useMapCamera(onTap: (target: Element, point: Point) => void) {
       observer.disconnect();
       cancelAnimationFrame(frame);
       gestures.reset();
+      endMotion();
       svg.removeEventListener('pointerdown', down);
       svg.removeEventListener('pointermove', track);
       svg.removeEventListener('pointerup', up);
@@ -80,7 +99,7 @@ export function useMapCamera(onTap: (target: Element, point: Point) => void) {
       svg.removeEventListener('lostpointercapture', cancel);
       svg.removeEventListener('wheel', wheel);
     };
-  }, []);
+  }, [diagnostics]);
 
   function zoom(factor: number) {
     current.current = navigate(current.current, home, home, factor, viewport.current);
