@@ -28,16 +28,8 @@ export function projectGeometry(geometry: UnitGeometry): string {
   return d;
 }
 
-const palette = ['#e0ca98', '#99c1ae', '#c8bd9f', '#bfcc92', '#d3a98e', '#9cbcc5', '#d7cdaa', '#b0b9a2'];
-
-export function unitColor(id: string): string {
-  let hash = 0;
-  for (const character of id) hash = (Math.imul(hash, 31) + character.charCodeAt(0)) >>> 0;
-  return palette[hash % palette.length]!;
-}
-
 export function projectUnit(unit: MapUnit) {
-  return { id: unit.id, d: projectGeometry(unit.geometry), fill: unitColor(unit.id) };
+  return { id: unit.id, d: projectGeometry(unit.geometry) };
 }
 
 export type ProjectedUnit = ReturnType<typeof projectUnit>;
