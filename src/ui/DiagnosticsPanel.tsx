@@ -3,6 +3,7 @@ import { version } from '../../package.json';
 import { FRAME_LIMIT, INPUT_GAP_MS, LONG_FRAME_MS, MapDiagnostics, SELECTION_LIMIT } from '../map/diagnostics';
 import type { LoadTiming } from '../map/loadWorld';
 
+const copyFailure = '자동 복사에 실패했습니다. 아래 결과를 선택해 복사하세요.';
 const ms = (value: number | null) => value === null ? '미측정' : value.toFixed(1) + ' ms';
 
 function loadLine(load?: LoadTiming) {
@@ -85,7 +86,7 @@ export function DiagnosticsPanel({ diagnostics, firstDisplayMs }: { diagnostics:
       if (operation !== copyVersion.current) return;
       resultField.current?.focus();
       resultField.current?.select();
-      setCopyStatus('자동 복사에 실패했습니다. 아래 결과를 선택해 복사하세요.');
+      setCopyStatus(copyFailure);
     }
   }
 
@@ -98,8 +99,12 @@ export function DiagnosticsPanel({ diagnostics, firstDisplayMs }: { diagnostics:
         <button type="button" onClick={() => finish(true)}>초기화</button>
         <button type="button" disabled={measuring} onClick={() => void copy()}>결과 복사</button>
       </div>
-      <p role="status">{copyStatus}</p>
-      {!measuring && <textarea ref={resultField} readOnly aria-label="진단 결과" value={result || report(diagnostics, firstDisplayMs)} />}
+      <p className="diagnostics-status" role="status" data-placeholder={copyFailure}>
+        <span>{copyStatus}</span>
+      </p>
+      <textarea ref={resultField} readOnly aria-label="진단 결과"
+        style={{ visibility: measuring ? 'hidden' : 'visible' }}
+        value={measuring ? '' : result || report(diagnostics, firstDisplayMs)} />
     </div>
   </details>;
 }

@@ -92,6 +92,9 @@ dd, .note { overflow-wrap: anywhere; }
 .diagnostics summary { cursor: pointer; padding: .4rem .65rem; }
 .diagnostics-body { padding: 0 .65rem .45rem; max-height: 35dvh; overflow: auto; }
 .diagnostics-actions { display: flex; flex-wrap: wrap; gap: .25rem; }
+.diagnostics-status { display: grid; }
+.diagnostics-status span, .diagnostics-status::before { grid-area: 1 / 1; }
+.diagnostics-status::before { content: attr(data-placeholder); visibility: hidden; }
 .diagnostics textarea {
   display: block; width: 100%; height: clamp(4rem, 15dvh, 9rem); margin-top: .4rem;
   resize: vertical; font: inherit; color: inherit; background: #131d21; border: 1px solid #526266;

@@ -112,8 +112,12 @@ def check_diagnostics(browser):
     expect(result).to_have_value(re.compile(r"첫 프레임 [0-9.]+ ms"))
     expect(result).to_have_value(re.compile("최초 로딩 fetch"))
     expect(result).to_have_value(re.compile("지도 조작 미측정"))
+    measured_areas = [page.locator(selector) for selector in (".diagnostics", ".world-map")]
+    initial_bounds = [area.bounding_box() for area in measured_areas]
     button(page, "측정 시작").click()
     expect(summary).to_contain_text("측정 중")
+    expect(result).to_be_hidden()
+    assert [area.bounding_box() for area in measured_areas] == initial_bounds
     summary.click()
     button(page, "확대").click()
     client = context.new_cdp_session(page)
@@ -146,6 +150,8 @@ def check_diagnostics(browser):
         button(page, "선택 해제").click()
     summary.click()
     button(page, "측정 종료").click()
+    expect(summary).to_contain_text("측정 종료")
+    assert [area.bounding_box() for area in measured_areas] == initial_bounds
     expect(result).to_have_value(re.compile(r"지도 조작 [0-9.]+ FPS"))
     expect(result).to_have_value(re.compile(r"선택 반응 중앙값 .* / 20개"))
     report = result.input_value()
