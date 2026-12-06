@@ -23,28 +23,24 @@ p {
 }
 
 .app-shell {
-  display: grid;
-  place-items: center;
+  max-width: 78rem;
+  margin-inline: auto;
   min-height: 100vh;
   min-height: 100svh;
-  padding: clamp(1.25rem, 5vw, 4rem);
-  background: radial-gradient(ellipse at 80% 10%, #27362b66, transparent 60%);
+  padding: clamp(1rem, 3vw, 3rem);
 }
 
 .project-intro {
-  width: 100%;
-  max-width: 56rem;
-  min-width: 0;
-  padding: clamp(1.5rem, 6vw, 4.5rem);
-  border: 1px solid #354039;
-  border-radius: 1.25rem;
-  background: #171e25;
-  box-shadow: 0 1.5rem 5rem #00000033;
-  overflow-wrap: anywhere;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: clamp(1rem, 3vw, 2rem);
 }
 
 .project-intro h1 {
-  font-size: clamp(2.25rem, 7vw, 4.75rem);
+  font-size: clamp(1.3rem, 4vw, 2.75rem);
   font-weight: 650;
   line-height: 1.12;
   letter-spacing: -0.045em;
@@ -53,7 +49,6 @@ p {
 .project-version {
   width: fit-content;
   max-width: 100%;
-  margin-top: clamp(1.25rem, 4vw, 2rem);
   padding: 0.3rem 0.75rem;
   border: 1px solid #4c5f42;
   border-radius: 999px;
@@ -62,8 +57,55 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
+.atlas {
+  margin: 0;
+  border: 1px solid #354647;
+  border-radius: 0.8rem;
+  overflow: hidden;
+  background: #171f24;
+}
+
+.atlas-heading, .atlas-source {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem 1rem;
+  flex-wrap: wrap;
+  padding: 0.7rem clamp(0.75rem, 2vw, 1.5rem);
+  font-size: clamp(0.7rem, 1.4vw, 0.85rem);
+  color: #b6c7c6;
+}
+
+.atlas-heading h2 {
+  margin: 0;
+  color: #f4f2e9;
+  font-size: clamp(1rem, 2vw, 1.4rem);
+}
+
+.atlas-source a { color: #d3dfc1; }
+
+.map-sheet {
+  display: grid;
+  place-items: center;
+  background: #1c3744;
+  border-block: 1px solid #425760;
+  aspect-ratio: 2 / 1;
+}
+
+.world-map { display: block; width: 100%; height: auto; }
+.map-grid { fill: none; stroke: #708c94; stroke-opacity: 0.4; stroke-width: 0.45; }
+.map-land { stroke: #394b46; stroke-width: 0.5px; paint-order: stroke fill; }
+
 @media (max-width: 480px) {
-  .project-intro {
-    border-radius: 1rem;
-  }
+  .map-land { stroke-width: 0.32px; }
+  .app-shell { padding-inline: 0.5rem; }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .app-shell { padding-block: 0.5rem; }
+  .project-intro { margin-bottom: 0.5rem; }
+  .project-intro h1 { font-size: 1.4rem; }
+  .atlas-heading, .atlas-source { padding-block: 0.3rem; }
+  .map-sheet { aspect-ratio: auto; height: min(48vw, calc(100svh - 7.5rem)); }
+  .world-map { height: 100%; min-height: 0; }
 }

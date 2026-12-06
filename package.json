@@ -16,10 +16,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "d3-geo": "3.1.2",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@types/d3-geo": "3.1.1",
     "@types/node": "24.19.4",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
