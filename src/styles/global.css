@@ -1,111 +1,84 @@
 :root {
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #f4f2e9;
-  background: #11161c;
+  color-scheme: dark;
+  font: 100%/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #f2f2e7;
+  background: #121a1e;
   font-synthesis: none;
-  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  line-height: 1.6;
 }
-
-* {
-  box-sizing: border-box;
-}
-
-body {
-  margin: 0;
-  min-width: 0;
-}
-
-h1,
-p {
-  margin: 0;
-}
-
+* { box-sizing: border-box; }
+body, h1, h2, h3, p, dl, dd { margin: 0; }
+button, input { font: inherit; }
+button { color: inherit; cursor: pointer; }
+button:disabled { opacity: .4; cursor: default; }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid #ffdf86; outline-offset: -2px; }
 .app-shell {
-  max-width: 78rem;
-  margin-inline: auto;
-  min-height: 100vh;
-  min-height: 100svh;
-  padding: clamp(1rem, 3vw, 3rem);
+  max-width: 100rem; margin: auto; height: 100vh; height: 100dvh; min-height: 18rem;
+  display: flex; flex-direction: column;
+  padding: max(.55rem, env(safe-area-inset-top)) max(.65rem, env(safe-area-inset-right))
+    max(.45rem, env(safe-area-inset-bottom)) max(.65rem, env(safe-area-inset-left));
 }
-
-.project-intro {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-bottom: clamp(1rem, 3vw, 2rem);
+.project-intro, .atlas-heading, .atlas-source, .details-bar, .search-field, .camera-controls { display: flex; align-items: center; }
+.project-intro { justify-content: space-between; padding: .25rem .35rem .8rem; gap: .6rem; }
+.project-intro h1 { font-size: clamp(1.3rem, 2.6vw, 2.2rem); letter-spacing: -.045em; line-height: 1.15; }
+.project-version, .atlas-source, .camera-controls output { font-variant-numeric: tabular-nums; }
+.project-version { font: 600 .72rem/1.5 ui-monospace, monospace; color: #cbdabb; letter-spacing: .07em; }
+.atlas { display: flex; flex-direction: column; flex: 1; min-height: 0; border: 1px solid #435255; border-radius: .55rem; background: #1b252a; }
+.atlas-heading { justify-content: space-between; gap: .7rem; padding: .4rem .75rem; border-bottom: 1px solid #41515a; z-index: 2; }
+.atlas-heading h2 { font-size: 1rem; white-space: nowrap; }
+.search { width: min(56%, 19rem); position: relative; }
+.search-field { gap: .4rem; background: #131d21; border: 1px solid #4b5b5c; border-radius: .3rem; padding-left: .65rem; color: #b9c7c4; }
+.search-field input { background: transparent; color: #fff; border: 0; width: 100%; min-width: 0; height: 2.75rem; padding: 0 .5rem 0 .1rem; font-size: 1rem; }
+.search-results { position: absolute; right: 0; width: max(100%, min(17rem, 85vw)); z-index: 3; margin-top: .25rem;
+  background: #202c30; border: 1px solid #556564; border-radius: .35rem; max-height: min(48dvh, 22rem); overflow: auto; overscroll-behavior: contain; box-shadow: 0 .4rem 1rem #0005; }
+.search-results button { display: block; background: none; border: 0; border-bottom: 1px solid #38484c; width: 100%; padding: .55rem .8rem; text-align: left; min-height: 44px; }
+.search-results button:hover, .search-results button:focus-visible { background: #334349; }
+.search-results small { display: block; color: #bfceca; }
+.search-results p { padding: .8rem; }
+.atlas-body { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.map-sheet { flex: 1; min-width: 0; min-height: 0; position: relative; background: #203c49; overflow: hidden; }
+.world-map { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.world-map:active { cursor: grabbing; }
+.map-grid { fill: none; stroke: #90aab1; stroke-opacity: .32; stroke-width: .5px; vector-effect: non-scaling-stroke; }
+.map-land { stroke: #394b46; stroke-width: .5px; paint-order: stroke fill; }
+.camera-controls, .reopen { position: absolute; bottom: .6rem; background: #142126f2; border: 1px solid #637574; border-radius: .35rem; }
+.camera-controls { right: .6rem; padding: 0 .15rem; box-shadow: 0 2px 8px #09101450; }
+.camera-controls button, .details-bar button, .reopen, .clear-selection { border: 0; background: transparent; min-width: 44px; min-height: 44px; padding: .25rem .55rem; }
+.camera-controls button:first-child, .camera-controls button:nth-of-type(2) { font-size: 1.35rem; }
+.camera-controls button:last-child { border-left: 1px solid #526266; font-size: .8rem; }
+.camera-controls output { text-align: center; min-width: 2rem; color: #d7e0dc; font-size: .78rem; }
+.reopen { left: .6rem; bottom: auto; top: .6rem; background: #17262c; }
+.atlas-source { justify-content: flex-end; flex-wrap: wrap; gap: .15rem .65rem; color: #c1cecb; padding: .35rem .65rem; font-size: .72rem; border-top: 1px solid #435255; }
+.atlas-source span { margin-right: auto; }
+.atlas-source a { color: #c9dac5; text-underline-offset: 2px; }
+.details { display: flex; flex-direction: column; min-height: 0; min-width: 0; max-height: 43%; border-top: 1px solid #576b69; }
+.details-bar { gap: .2rem; padding: 0 .65rem; border-bottom: 1px solid #3d4e50; }
+.details-bar h2 { flex: 1; min-width: 0; line-height: 1.2; font-size: 1.05rem; overflow-wrap: anywhere; }
+.details-bar button, .clear-selection { font-size: .8rem; color: #c3d4d1; }
+.details-scroll { overflow: auto; overscroll-behavior: contain; padding: .8rem; }
+.country-overview { display: flex; gap: .8rem; flex-wrap: wrap; align-items: center; font-size: .85rem; }
+.flag, .flag-missing { display: block; width: 4.6rem; height: 3.2rem; object-fit: contain; object-position: left center; }
+.country-overview small { color: #bfceca; }
+.country-overview i { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; }
+.territory-details h3 { font-size: 1rem; padding: .65rem 0 .25rem; }
+.territory-details dl > div { display: grid; grid-template-columns: 6.8rem 1fr; border-bottom: 1px solid #344448; padding: .38rem 0; font-size: .84rem; }
+dt { color: #b4c6c3; }
+dd, .note { overflow-wrap: anywhere; }
+.note { font-size: .78rem; color: #c4ccc7; margin: .7rem 0; }
+.clear-selection { border: 1px solid #516668; border-radius: .3rem; margin-top: .65rem; }
+@media (orientation: landscape) {
+  .atlas-body { flex-direction: row; }
+  .details { width: min(33%, 22rem); max-height: none; border: 0; border-left: 1px solid #576b69; }
+  .panel-collapsed .details {
+    position: absolute; top: .45rem; right: .45rem; width: auto; max-width: 55%;
+    background: #1b252a; border: 1px solid #576b69; border-radius: .3rem;
+  }
 }
-
-.project-intro h1 {
-  font-size: clamp(1.3rem, 4vw, 2.75rem);
-  font-weight: 650;
-  line-height: 1.12;
-  letter-spacing: -0.045em;
-}
-
-.project-version {
-  width: fit-content;
-  max-width: 100%;
-  padding: 0.3rem 0.75rem;
-  border: 1px solid #4c5f42;
-  border-radius: 999px;
-  color: #d2e3bd;
-  font-size: 0.8125rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.atlas {
-  margin: 0;
-  border: 1px solid #354647;
-  border-radius: 0.8rem;
-  overflow: hidden;
-  background: #171f24;
-}
-
-.atlas-heading, .atlas-source {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.35rem 1rem;
-  flex-wrap: wrap;
-  padding: 0.7rem clamp(0.75rem, 2vw, 1.5rem);
-  font-size: clamp(0.7rem, 1.4vw, 0.85rem);
-  color: #b6c7c6;
-}
-
-.atlas-heading h2 {
-  margin: 0;
-  color: #f4f2e9;
-  font-size: clamp(1rem, 2vw, 1.4rem);
-}
-
-.atlas-source a { color: #d3dfc1; }
-
-.map-sheet {
-  display: grid;
-  place-items: center;
-  background: #1c3744;
-  border-block: 1px solid #425760;
-  aspect-ratio: 2 / 1;
-}
-
-.world-map { display: block; width: 100%; height: auto; }
-.map-grid { fill: none; stroke: #708c94; stroke-opacity: 0.4; stroke-width: 0.45; }
-.map-land { stroke: #394b46; stroke-width: 0.5px; paint-order: stroke fill; }
-
-@media (max-width: 480px) {
-  .map-land { stroke-width: 0.32px; }
-  .app-shell { padding-inline: 0.5rem; }
-}
-
+@media (max-width: 480px) { .map-land { stroke-width: .35px; } }
 @media (orientation: landscape) and (max-height: 500px) {
-  .app-shell { padding-block: 0.5rem; }
-  .project-intro { margin-bottom: 0.5rem; }
-  .project-intro h1 { font-size: 1.4rem; }
-  .atlas-heading, .atlas-source { padding-block: 0.3rem; }
-  .map-sheet { aspect-ratio: auto; height: min(48vw, calc(100svh - 7.5rem)); }
-  .world-map { height: 100%; min-height: 0; }
+  .app-shell { padding-block: .15rem; }
+  .project-intro { padding: .1rem .35rem .2rem; }
+  .project-intro h1 { font-size: 1.1rem; }
+  .atlas-heading { padding-block: .1rem; }
+  .atlas-source { padding-block: .15rem; }
 }
