@@ -45,7 +45,12 @@ def layout(page):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     expect(page.locator("[data-unit]")).to_have_count(265)
     expect(page.get_by_role("heading", name="WORLD : REWRITE")).to_be_visible()
-    expect(page.get_by_text("V0.1.0 DEV", exact=True)).to_be_visible()
+    expect(page.get_by_text("V0.2.0 DEV", exact=True)).to_be_visible()
+    assert page.locator(".time-controls button").evaluate_all("""buttons => buttons.every(b => {
+      const r = b.getBoundingClientRect();
+      return r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= innerWidth &&
+             r.top >= 0 && r.bottom <= innerHeight;
+    })""")
 
 
 def screenshot(page, name):
@@ -112,6 +117,9 @@ def check_diagnostics(browser):
     expect(result).to_have_value(re.compile(r"첫 프레임 [0-9.]+ ms"))
     expect(result).to_have_value(re.compile("최초 로딩 fetch"))
     expect(result).to_have_value(re.compile("지도 조작 미측정"))
+    button(page, "30×").click()
+    expect(button(page, "30×")).to_have_attribute("aria-pressed", "true")
+    button(page, "재생").click()
     measured_areas = [page.locator(selector) for selector in (".diagnostics", ".world-map")]
     initial_bounds = [area.bounding_box() for area in measured_areas]
     button(page, "측정 시작").click()
@@ -154,6 +162,9 @@ def check_diagnostics(browser):
     assert [area.bounding_box() for area in measured_areas] == initial_bounds
     expect(result).to_have_value(re.compile(r"지도 조작 [0-9.]+ FPS"))
     expect(result).to_have_value(re.compile(r"선택 반응 중앙값 .* / 20개"))
+    expect(result).to_have_value(re.compile(r"시간 진행 30× / 실제 [0-9.]+초 / [1-9][0-9]*틱 / [0-9.]+일/초 · 달성률"))
+    expect(button(page, "일시정지")).to_be_visible()
+    button(page, "일시정지").click()
     report = result.input_value()
     button(page, "결과 복사").click()
     expect(page.get_by_text("복사했습니다.", exact=True)).to_be_visible()
@@ -192,6 +203,17 @@ with sync_playwright() as pw:
     page.goto(args.url)
     page.locator(".world-map").wait_for()
     expect(page.locator(".diagnostics")).to_have_count(0)
+    expect(button(page, "30×")).to_have_count(0)
+    expect(page.locator(".clock time")).to_have_text("2026-12-06")
+    expect(button(page, "1×")).to_have_attribute("aria-pressed", "true")
+    button(page, "5×").click()
+    expect(button(page, "재생")).to_be_visible()
+    button(page, "재생").click()
+    expect(page.locator(".clock time")).not_to_have_text("2026-12-06")
+    button(page, "일시정지").click()
+    paused = page.locator(".clock time").inner_text()
+    page.wait_for_timeout(300)
+    expect(page.locator(".clock time")).to_have_text(paused)
     expect(page.get_by_role("link", name="국기 출처 및 라이선스")).to_have_attribute(
         "href", "https://github.com/sdy-HARUNIM/world-rewrite/blob/main/src/data/flags/SOURCE.md")
     for width, height in [(320, 568), (390, 844), (430, 932), (844, 390), (1280, 800)]:
@@ -200,6 +222,9 @@ with sync_playwright() as pw:
         requests.clear()
         page.reload()
         layout(page)
+        expect(page.locator(".clock time")).to_have_text("2026-12-06")
+        expect(button(page, "재생")).to_be_visible()
+        expect(button(page, "1×")).to_have_attribute("aria-pressed", "true")
         assert not any("/flags/" in url for url in requests)
         assert sum(".geojson" in url for url in requests) == 1
         button(page, "확대").click()
@@ -214,6 +239,9 @@ with sync_playwright() as pw:
         button(page, "선택 해제").click()
         layout(page)
     screenshot(page, "desktop")
+    button(page, "10×").click()
+    button(page, "재생").click()
+    land = page.locator(".map-land path").first.element_handle()
     page.set_viewport_size({"width": 390, "height": 844})
     client = page.context.new_cdp_session(page)
     page.evaluate("""() => {
@@ -244,6 +272,7 @@ with sync_playwright() as pw:
     button(page, "펼치기").click()
     page.set_viewport_size({"width": 844, "height": 390})
     expect(page.locator(".details-bar h2")).to_have_text("Antarctica")
+    expect(button(page, "일시정지")).to_be_visible()
     rect = page.locator(".world-map").bounding_box()
     assert page.locator(".details").bounding_box()["x"] >= rect["x"] + rect["width"] - 2
     page.locator(".details-scroll").evaluate("e=>e.scrollTop=e.scrollHeight")
@@ -310,7 +339,21 @@ with sync_playwright() as pw:
     page.wait_for_function("document.querySelector('.flag').naturalWidth > 0")
     page.get_by_role("searchbox").fill("없는국호321")
     expect(page.get_by_text("검색 결과가 없습니다.")).to_be_visible()
+    date = page.locator(".clock time").inner_text()
+    expect(page.locator(".clock time")).not_to_have_text(date)
+    expect(page.get_by_role("searchbox")).to_have_value("없는국호321")
+    expect(page.get_by_text("검색 결과가 없습니다.")).to_be_visible()
+    expect(page.locator(".details-bar h2")).to_contain_text("사하라")
+    expect(svg).to_have_attribute("transform", start_transform)
+    assert land.evaluate("path => path === document.querySelector('.map-land path')")
+    assert sum(".geojson" in url for url in requests) == 1
     page.get_by_role("searchbox").press("Escape")
+    page.evaluate("window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted:true}))")
+    expect(button(page, "재생")).to_be_visible()
+    paused = page.locator(".clock time").inner_text()
+    page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}))")
+    page.wait_for_timeout(200)
+    expect(page.locator(".clock time")).to_have_text(paused)
     button(page,"선택 해제").click()
     expect(page.locator(".details")).to_have_count(0)
     # In a separate QA step, decode every asset through the production subpath.

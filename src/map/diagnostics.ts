@@ -1,3 +1,4 @@
+import { PlaybackStatistics } from '../time/statistics';
 import type { LoadTiming } from './loadWorld';
 import type { Selection } from './selection';
 
@@ -28,6 +29,7 @@ function statistics(samples: number[]) {
 }
 
 export class MapDiagnostics {
+  readonly playback = new PlaybackStatistics();
   started: string | null = null;
   active = false;
   initialLoad?: LoadTiming;
@@ -52,6 +54,7 @@ export class MapDiagnostics {
 
   reset() {
     this.stop();
+    this.playback.reset();
     this.started = null;
     this.frames = [];
     this.selections = [];

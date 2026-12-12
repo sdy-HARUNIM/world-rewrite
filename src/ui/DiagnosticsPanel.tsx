@@ -12,6 +12,21 @@ function loadLine(load?: LoadTiming) {
   return `${source}, ${load.succeeded ? '성공' : '실패'} / 요청~JSON ${ms(load.fetchMs)} / 검증·경로 ${ms(load.prepareMs)}`;
 }
 
+function playbackLines(diagnostics: MapDiagnostics) {
+  const samples = diagnostics.playback.snapshot();
+  if (!samples.length) return ['시간 진행 미측정'];
+  return samples.map(sample => {
+    const { speed, elapsedMs, ticks, daysPerSecond, attainment, gapStops, discardedMs } = sample;
+    const rate = daysPerSecond === null || attainment === null ? '미측정'
+      : `${daysPerSecond.toFixed(2)}일/초 · 달성률 ${attainment.toFixed(1)}%`;
+    return [
+      `시간 진행 ${speed}× / 실제 ${(elapsedMs / 1000).toFixed(3)}초 / ${ticks}틱 / ${rate}`,
+      `간격 자동 정지 ${gapStops}회 / 폐기 ${ms(discardedMs)}`,
+      `  프레임 상한 ${ms(sample.frameLossMs)}, 대기 상한 ${ms(sample.backlogLossMs)}, 초기화 ${ms(sample.resetLossMs)}, 지연 ${ms(sample.gapLossMs)}`,
+    ].join('\n');
+  });
+}
+
 function report(diagnostics: MapDiagnostics, firstDisplayMs: number | null) {
   const { frame, selection, fps, durationMs, longFrames, limited } = diagnostics.snapshot();
   const orientation = matchMedia('(orientation: landscape)').matches ? '가로' : '세로';
@@ -25,12 +40,14 @@ function report(diagnostics: MapDiagnostics, firstDisplayMs: number | null) {
       `${fps.toFixed(1)} FPS / 간격 P95 ${ms(frame!.p95)} / 긴 프레임 ${longFrames}회 / ${frame!.count}개 / 유효 시간 ${(durationMs / 1000).toFixed(2)} s`}`,
     `선택 반응 ${selection === null ? '미측정 (0개 표본)' :
       `중앙값 ${ms(selection.median)} / P95 ${ms(selection.p95)} / 최대 ${ms(selection.max)} / ${selection.count}개`}`,
+    ...playbackLines(diagnostics),
     `최초 로딩 ${loadLine(diagnostics.initialLoad)}`,
     `최근 재시도 ${retry ? `#${retry.attempt} ${loadLine(retry)}` : '미측정'}`,
     `탐색 시작~지도 DOM 반영 후 첫 프레임 ${ms(firstDisplayMs)}`,
     `표본 한도 프레임 ${FRAME_LIMIT}개, 선택 ${SELECTION_LIMIT}개${limited ? ' (한도 도달, 이후 표본 제외)' : ''}`,
     '',
     `FPS는 드래그·핀치 중 카메라 rAF 간격 수 ÷ 합계 시간입니다. 입력 간격 ${INPUT_GAP_MS} ms 초과, 포인터 구간 종료 및 백그라운드에서 기준을 끊습니다. 긴 프레임은 ${LONG_FRAME_MS} ms 초과입니다. P95는 순위 올림을 사용합니다.`,
+    '시간 진행은 배속별 완료 틱 ÷ 상한 적용 전 재생 프레임 간격 합계(초)입니다. 달성률은 초당 일수 ÷ 배속 × 100입니다.',
     '선택은 지도·검색의 새 국가/영토 확정부터 강조·정보창 DOM 반영 이후 rAF까지입니다. 국기 로딩은 제외합니다.',
     'fetch 시작부터 JSON 파싱 완료까지와, 이후 지형 검증부터 SVG 경로 준비 완료까지를 각각 측정합니다.',
     '브라우저 타이밍 추정치입니다. 물리적 화면 출력의 FPS나 지연 시간은 별도 계측이 필요합니다.',

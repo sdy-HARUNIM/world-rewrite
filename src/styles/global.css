@@ -99,3 +99,40 @@ dd, .note { overflow-wrap: anywhere; }
   display: block; width: 100%; height: clamp(4rem, 15dvh, 9rem); margin-top: .4rem;
   resize: vertical; font: inherit; color: inherit; background: #131d21; border: 1px solid #526266;
 }
+
+.game-header, .time-controls, .playback-buttons, .speed-buttons {
+  display: flex; align-items: center;
+}
+.game-header { justify-content: space-between; gap: .5rem; padding: .15rem 0 .55rem; }
+.game-header .project-intro { padding: 0 .25rem; gap: 1rem; }
+.time-controls { flex-wrap: wrap; justify-content: space-between; gap: .4rem 1rem; }
+.clock { display: grid; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.clock time { font-size: 1rem; font-weight: 650; letter-spacing: .015em; }
+.clock span { color: #b6c7ca; font-size: .75rem; }
+.clock .running { color: #abe2c5; }
+.playback-buttons { gap: .4rem; }
+.time-controls button {
+  display: grid; place-items: center; height: 44px; min-width: 44px; padding: 0;
+  background: transparent; border: 0; border-radius: .4rem; font-weight: 650; font-size: .85rem;
+}
+.time-controls .play-toggle { background: #cbdabb; color: #142426; }
+.play-icon { margin-left: 3px; border-block: 7px solid transparent; border-left: 11px solid currentColor; }
+.pause-icon { width: 12px; height: 14px; border-inline: 4px solid currentColor; }
+.speed-buttons { background: #1c2a30; border-radius: .4rem; box-shadow: inset 0 0 0 1px #43555b; }
+.speed-buttons button[aria-pressed="true"] { background: #36534d; box-shadow: inset 0 0 0 1px #8db4a1; color: #e2f4ce; }
+.time-controls p { flex-basis: 100%; font-size: .8rem; color: #ffdf86; }
+@media (max-width: 740px) {
+  .game-header { flex-direction: column; align-items: stretch; }
+  .time-controls { column-gap: .25rem; }
+}
+@media (max-width: 360px) {
+  .clock time { font-size: .9rem; }
+  .time-controls:has(button:nth-child(4)) .clock {
+    display: flex; width: 100%; justify-content: space-between; align-items: center;
+  }
+  .time-controls:has(button:nth-child(4)) .playback-buttons { width: 100%; justify-content: space-between; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .game-header { flex-direction: row; align-items: center; padding: .1rem 0 .25rem; }
+  .game-header .project-intro { flex-direction: column; align-items: start; gap: 0; }
+}
