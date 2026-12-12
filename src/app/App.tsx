@@ -1,15 +1,26 @@
-import { useState } from 'react';
-import { createInitialWorld } from '../world/state';
+import { memo, useState, useSyncExternalStore } from 'react';
 import { version } from '../../package.json';
+import { diagnosticsEnabled, MapDiagnostics } from '../map/diagnostics';
+import { createSimulation } from '../simulation/state';
+import { Playback } from '../time/playback';
 import { ProjectIntro } from '../ui/ProjectIntro';
 import { MapPanel } from '../ui/MapPanel';
+import { TimeControls } from '../ui/TimeControls';
+
+const Atlas = memo(MapPanel);
 
 export function App() {
-  const [world] = useState(createInitialWorld);
+  const [diagnostics] = useState(() => typeof window !== 'undefined' && diagnosticsEnabled(window.location.search)
+    ? new MapDiagnostics() : undefined);
+  const [controller] = useState(() => new Playback(createSimulation(42), diagnostics));
+  const state = useSyncExternalStore(controller.subscribe, controller.snapshot, controller.snapshot);
   return (
     <main className="app-shell">
-      <ProjectIntro version={version} />
-      <MapPanel world={world} />
+      <header className="game-header">
+        <ProjectIntro version={version} />
+        <TimeControls controller={controller} state={state} diagnostics={!!diagnostics} />
+      </header>
+      <Atlas world={state.simulation.world} diagnostics={diagnostics} />
     </main>
   );
 }

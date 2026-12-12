@@ -8,7 +8,7 @@ describe('development screen', () => {
     const markup = renderToStaticMarkup(<App />);
 
     expect(markup).toMatch(/<h1\b[^>]*>WORLD : REWRITE<\/h1>/);
-    expect(markup).toContain('>V0.1.0 DEV<');
+    expect(markup).toContain('>V0.2.0 DEV<');
   });
 
   it('renders the version supplied to the UI component', () => {

@@ -5,7 +5,7 @@ import type { ProjectedUnit } from '../map/projection';
 import { WorldMap } from '../map/WorldMap';
 import { countryOnly, displayedCountry, emptySelection, selectTerritory, type Selection } from '../map/selection';
 import { useMapCamera } from '../map/useMapCamera';
-import { diagnosticsEnabled, MapDiagnostics } from '../map/diagnostics';
+import type { MapDiagnostics } from '../map/diagnostics';
 import { DiagnosticsPanel } from './DiagnosticsPanel';
 import { CountrySearch } from './CountrySearch';
 import { SelectionPanel, type PanelMode } from './SelectionPanel';
@@ -62,9 +62,7 @@ function InteractiveAtlas({ world, units, diagnostics }: AtlasProps) {
   </>;
 }
 
-export function MapPanel({ world }: { world: WorldState }) {
-  const [diagnostics] = useState(() => typeof window !== 'undefined' && diagnosticsEnabled(window.location.search)
-    ? new MapDiagnostics() : undefined);
+export function MapPanel({ world, diagnostics }: { world: WorldState; diagnostics?: MapDiagnostics }) {
   const [firstDisplayMs, setFirstDisplayMs] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<{ attempt: number; units: ProjectedUnit[] | null }>();
