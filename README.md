@@ -155,6 +155,34 @@ UN 옵서버 명칭인 교황청은 바티칸 시국의 참고 정보에 보존�
 복원 시 스키마·지도 버전, 참조, 발급 이력과 조약 보호 상태를 검증합니다.
 국가 이름·색상 및 소유권 변경은 SVG 경로 캐시와 독립적입니다.
 
+## 시뮬레이션 엔진 (DEV-006)
+
+`src/simulation/state.ts`의 `SimulationState`는 세계 저장 v1을 `world`에 포함합니다.
+시뮬레이션 저장 v1은 `engine-v1`, `ruleset-v1`, 시작일·현재일·완료 틱 수와
+`mulberry32-v1`의 초기 시드·현재 상태(uint32)를 함께 검증합니다.
+기존 저장은 `restoreWorld`로 복원한 뒤 `createSimulation(seed, { world, startDate })`로 시작합니다.
+
+DEV-007에서 호출할 예시입니다. 기본 시작일은 2026-12-06이며 호출할 때만 진행합니다.
+
+```ts
+import { createSimulation, restoreSimulation, serializeSimulation } from './src/simulation/state';
+import { advanceTick, advanceTicks } from './src/simulation/engine';
+import { nextRandom } from './src/simulation/random';
+
+const initial = createSimulation(42);
+const { state, cycles } = advanceTick(initial);
+const { state: week, counts } = advanceTicks(state, 6);
+const { value, rng } = nextRandom(week.rng);
+const resumed = restoreSimulation(serializeSimulation({ ...week, rng }));
+// resumed.currentDate === '2026-12-13', resumed.tickCount === 7
+```
+
+0001~9999년 그레고리력에서 하루가 지난 뒤 매일, 완료 틱이 7의 배수일 때, 월이 바뀔 때
+각각 `daily`, `weekly`, `monthly`를 판정합니다. `cycles`는 해당 일의 조건이며
+`counts`는 요청 구간의 발생 횟수입니다. 읽기 전용 세계 객체는 틱 간에 공유합니다.
+난수를 사용할 때만 반환된 `rng`를 다음 상태에 반영합니다. `npm run test`는 고정 난수 수열,
+저장 호환성과 100년 일일 진행을 검증합니다. 화면 시간 제어와 실제 성장·AI 처리는 후속 범위입니다.
+
 ## 공식 개발 문서
 
 - [AGENTS.md](AGENTS.md) — 개발 지침
