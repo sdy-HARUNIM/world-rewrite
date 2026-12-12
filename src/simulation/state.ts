@@ -3,8 +3,15 @@ import { createInitialWorld } from '../world/state';
 import { readWorldState } from '../world/validation';
 import { elapsedDays } from './calendar';
 import { createRandom, readRandom, type RandomState } from './random';
+import { createCountryStats, readCountryStats, type CountryStats } from './stats';
 
 const versions = {
+  simulationSchemaVersion: 2,
+  engineVersion: 'engine-v2',
+  rulesetVersion: 'ruleset-v2',
+} as const;
+
+const v1 = {
   simulationSchemaVersion: 1,
   engineVersion: 'engine-v1',
   rulesetVersion: 'ruleset-v1',
@@ -12,6 +19,7 @@ const versions = {
 
 export interface SimulationState extends Readonly<typeof versions> {
   readonly world: WorldState;
+  readonly countryStats: readonly CountryStats[];
   readonly startDate: string;
   readonly currentDate: string;
   readonly tickCount: number;
@@ -40,21 +48,25 @@ export function createSimulation(seed: number, options: InitialOptions = {}): Si
   if (world !== undefined && options.startDate === undefined) throw new Error('Existing world requires a start date');
   validateClock(startDate, startDate, 0);
   const rng = createRandom(seed);
+  const decoded = freezeWorld(world === undefined ? createInitialWorld() : readWorldState(world));
   return {
     ...versions, startDate, currentDate: startDate, tickCount: 0, rng,
-    world: freezeWorld(world === undefined ? createInitialWorld() : readWorldState(world)),
+    world: decoded, countryStats: createCountryStats(decoded, startDate),
   };
 }
 
-const fields = [...Object.keys(versions), 'world', 'startDate', 'currentDate', 'tickCount', 'rng'];
+const v1Fields = [...Object.keys(v1), 'world', 'startDate', 'currentDate', 'tickCount', 'rng'];
+const v2Fields = [...v1Fields, 'countryStats'];
 
-function readSimulation(value: unknown): SimulationState {
-  if (!value || typeof value !== 'object' || Array.isArray(value) ||
-      Object.keys(value).length !== fields.length || !fields.every(key => Object.hasOwn(value, key))) {
+function readSimulation(value: unknown, allowV1 = false): SimulationState {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid simulation');
+  const input = value as Record<string, unknown>;
+  const legacy = allowV1 && input.simulationSchemaVersion === v1.simulationSchemaVersion;
+  const fields = legacy ? v1Fields : v2Fields;
+  if (Object.keys(input).length !== fields.length || !fields.every(key => Object.hasOwn(input, key))) {
     throw new Error('Invalid simulation fields');
   }
-  const input = value as Record<string, unknown>;
-  for (const [key, version] of Object.entries(versions)) {
+  for (const [key, version] of Object.entries(legacy ? v1 : versions)) {
     if (input[key] !== version) throw new Error('Unsupported ' + key);
   }
   const { startDate, currentDate, tickCount } = input;
@@ -62,7 +74,12 @@ function readSimulation(value: unknown): SimulationState {
     throw new Error('Invalid simulation clock');
   }
   validateClock(startDate, currentDate, tickCount);
-  return { ...versions, startDate, currentDate, tickCount, rng: readRandom(input.rng), world: readWorldState(input.world) };
+  const rng = readRandom(input.rng);
+  const world = readWorldState(input.world);
+  const countryStats = legacy
+    ? createCountryStats(world, currentDate)
+    : readCountryStats(input.countryStats, world, startDate, currentDate);
+  return { ...versions, startDate, currentDate, tickCount, rng, world, countryStats };
 }
 
 export function serializeSimulation(state: SimulationState): string {
@@ -70,7 +87,7 @@ export function serializeSimulation(state: SimulationState): string {
 }
 
 export function restoreSimulation(json: string): SimulationState {
-  const state = readSimulation(JSON.parse(json));
+  const state = readSimulation(JSON.parse(json), true);
   freezeWorld(state.world);
   return state;
 }

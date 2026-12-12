@@ -141,6 +141,25 @@ describe('playback', () => {
     expect(frames.size).toBe(0);
   });
 
+  it('S21 · stops at the last completed day if monthly statistics fail in the same frame', () => {
+    unsubscribe();
+    const start = engine.advanceTicks(initial, 24).state;
+    const rows = [...start.countryStats];
+    rows[rows.length - 1] = { ...rows.at(-1)!, economyMilli: -1 };
+    clock = new Playback({ ...start, countryStats: rows }, diagnostics);
+    unsubscribe = clock.subscribe(notify);
+    begin(30);
+    notify.mockClear();
+    frame(150);
+    const { simulation, reason, playing } = clock.snapshot();
+    expect([reason, playing, simulation.tickCount, simulation.currentDate]).toEqual(['error', false, 25, '2026-12-31']);
+    expect(simulation.countryStats).toBe(rows);
+    expect(simulation.world).toBe(initial.world);
+    expect(simulation.rng).toBe(initial.rng);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(frames.size).toBe(0);
+  });
+
   it('finishes the last date exactly once, then restricts play even after a speed change', () => {
     clock.restore(serializeSimulation(createSimulation(9, { startDate: '9999-12-30' })));
     const tick = vi.spyOn(engine, 'advanceTick');

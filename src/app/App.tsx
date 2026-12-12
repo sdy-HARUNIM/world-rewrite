@@ -4,6 +4,7 @@ import { diagnosticsEnabled, MapDiagnostics } from '../map/diagnostics';
 import { createSimulation } from '../simulation/state';
 import { Playback } from '../time/playback';
 import { ProjectIntro } from '../ui/ProjectIntro';
+import { StatsContext } from '../ui/CountryStats';
 import { MapPanel } from '../ui/MapPanel';
 import { TimeControls } from '../ui/TimeControls';
 
@@ -20,7 +21,9 @@ export function App() {
         <ProjectIntro version={version} />
         <TimeControls controller={controller} state={state} diagnostics={!!diagnostics} />
       </header>
-      <Atlas world={state.simulation.world} diagnostics={diagnostics} />
+      <StatsContext value={state.simulation.countryStats}>
+        <Atlas world={state.simulation.world} diagnostics={diagnostics} />
+      </StatsContext>
     </main>
   );
 }

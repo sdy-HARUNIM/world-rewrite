@@ -95,6 +95,7 @@ describe('requested daily ticks', () => {
   it.each([
     [365, '2027-12-06', 52, 12],
     [3653, '2036-12-06', 521, 120],
+    [18263, '2076-12-06', 2609, 600],
     [36524, '2126-12-06', 5217, 1200],
   ] as const)('executes %i days with a shared world and RNG through %s', (days, date, weeks, months) => {
     const { state, counts } = advanceTicks(initial, days);
@@ -106,7 +107,11 @@ describe('requested daily ticks', () => {
     expect(state.world.countries).toHaveLength(202);
     expect(state.world.countries.every(country => country.participation === 'undecided')).toBe(true);
     expect(state.world.territories).toHaveLength(265);
+    expect(state.countryStats.filter(s => s.populationMilli === null)).toHaveLength(3);
+    expect(state.countryStats.filter(s => s.economyMilli === null)).toHaveLength(6);
+    expect(state.countryStats.filter(s => s.militaryMilli === null)).toHaveLength(6);
     const restored = restoreSimulation(serializeSimulation(state));
+    expect(restored.countryStats).toEqual(state.countryStats);
     expect(restored.world).toEqual(initial.world);
     expect(advanceTick(restored)).toEqual(advanceTick(state));
   });
