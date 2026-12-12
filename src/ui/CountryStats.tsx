@@ -6,8 +6,12 @@ import type { CountryId } from '../world/schema';
 export const StatsContext = createContext<readonly CountryStats[]>([]);
 const format = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 3 });
 
-function value(milli: number | null, unit: string) {
-  return milli === null ? '미확정' : format.format(milli / 1000) + unit;
+function formatPopulation(populationMilli: number | null) {
+  return populationMilli === null ? '미확정' : format.format(Math.round(populationMilli / 1000)) + '명';
+}
+
+function formatPoints(milli: number | null) {
+  return milli === null ? '미확정' : format.format(milli / 1000) + '점';
 }
 
 function Source({ label, source }: { label: string; source?: Observation | null }) {
@@ -25,9 +29,9 @@ export function CountryStatsDetails({ id }: { id: CountryId }) {
   return <section className="country-stats" data-country={id}>
     <h3>국가 전체 능력치</h3>
     <dl>
-      <div><dt>인구</dt><dd>{value(stats.populationMilli, '명')}</dd></div>
-      <div><dt>경제력</dt><dd>{value(stats.economyMilli, '점')}</dd></div>
-      <div><dt>군사력 <small>게임용 추정</small></dt><dd>{value(stats.militaryMilli, '점')}</dd></div>
+      <div><dt>인구</dt><dd>{formatPopulation(stats.populationMilli)}</dd></div>
+      <div><dt>경제력</dt><dd>{formatPoints(stats.economyMilli)}</dd></div>
+      <div><dt>군사력 <small>게임용 추정</small></dt><dd>{formatPoints(stats.militaryMilli)}</dd></div>
       <div><dt>안정도</dt><dd>{stats.stability} / 100</dd></div>
       <div><dt>전쟁 피로도</dt><dd>{stats.warFatigue} / 100</dd></div>
     </dl>

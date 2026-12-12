@@ -11,11 +11,27 @@ it('S31 · shows only the selected national values, separating milli, zero and m
     <StatsContext value={[second, first]}><CountryStatsDetails id={id} /></StatsContext>);
   const html = render(first.countryId);
   expect(html).toContain('국가 전체 능력치');
-  expect(html).toContain('12,345.678명');
+  expect(html).toContain('12,346명');
   expect(html).toContain('12.345점');
   expect(html).toContain('게임용 추정');
   expect(html).toContain('>0점<');
   expect(render(second.countryId)).toContain('>미확정<');
-  expect(render(second.countryId)).not.toContain('12,345');
+  expect(render(second.countryId)).not.toContain('12,346명');
   expect(render('c-9999')).toBe('');
+});
+
+it.each([
+  [12345499, '12,345명'],
+  [12345500, '12,346명'],
+  [1000, '1명'],
+  [0, '0명'],
+  [null, '미확정'],
+] as const)('formats populationMilli %s without changing the record', (populationMilli, expected) => {
+  const stats = { ...createSimulation(42).countryStats[0]!, populationMilli,
+    populationCarry: populationMilli === null ? null : 123 };
+  const before = { ...stats };
+  const html = renderToStaticMarkup(
+    <StatsContext value={[stats]}><CountryStatsDetails id={stats.countryId} /></StatsContext>);
+  expect(html).toContain(`<dt>인구</dt><dd>${expected}</dd>`);
+  expect(stats).toEqual(before);
 });
