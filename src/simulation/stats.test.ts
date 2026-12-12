@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { deriveStats } from '../../scripts/derive-stats';
 import { dataVersion, initialStats, providers, scopeNotes } from '../data/stats/initial';
 import { allocateCountryId } from '../world/ids';
-import { createInitialWorld } from '../world/state';
+import { createInitialWorld, restoreWorld } from '../world/state';
 import { Playback } from '../time/playback';
 import { advanceTick } from './engine';
 import { createSimulation, restoreSimulation, serializeSimulation } from './state';
@@ -144,8 +144,31 @@ describe('S27–30 · v1 and v2 compatibility', () => {
   const first = fixture('2026-12-06', '6ccb11a8d46a3c6f9d086841d32388e98cb2a6cd28898b4c64260a731761b95c');
   const leap = fixture('2028-02-29', 'fec34dccea2082c346b344995277acc30e010eebcfe1d0023adf043bc2fd7a1f');
 
+  it('keeps saved names in world v1 and simulation v2 while new worlds use the corrected names', () => {
+    const saved = JSON.parse(first).world;
+    const world = restoreWorld(JSON.stringify(saved));
+    expect(world).toEqual(saved);
+    const migrated = restoreSimulation(first);
+    expect(restoreSimulation(serializeSimulation(migrated))).toEqual(migrated);
+    const fresh = createInitialWorld();
+    for (const [id, sourceRef, currentName] of [
+      ['c-9', 'AUS', '호주'], ['c-48', 'DMA', '도미니카 연방'], ['c-61', 'FSM', '미크로네시아 연방'],
+      ['c-149', 'PSE', '팔레스타인'], ['c-200', 'ZAF', '남아프리카 공화국'],
+    ]) {
+      expect(fresh.countries.find(c => c.id === id)).toMatchObject({ sourceRef, currentName });
+    }
+  });
+
   it('migrates both actual saves without replaying past months or consuming random numbers', () => {
-    expect(restoreSimulation(first)).toEqual(createSimulation(42));
+    // The frozen DEV-007 save predates the five Korean display name corrections.
+    const expected = createSimulation(42);
+    const world = structuredClone(expected.world);
+    const oldNames = new Map([
+      ['c-9', '오스트레일리아'], ['c-48', '도미니카'], ['c-61', '미크로네시아'],
+      ['c-149', '팔레스타인국'], ['c-200', '남아프리카'],
+    ]);
+    for (const c of world.countries) c.currentName = oldNames.get(c.id) ?? c.currentName;
+    expect(restoreSimulation(first)).toEqual({ ...expected, world });
     const old = JSON.parse(leap);
     const playback = new Playback(createSimulation(1));
     playback.setSpeed(5);
