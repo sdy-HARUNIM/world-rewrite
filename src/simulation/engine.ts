@@ -1,4 +1,5 @@
 import { elapsedDays, lastDate, nextDate } from './calendar';
+import { growMonth } from './growth';
 import { validateClock, type SimulationState } from './state';
 
 function step(state: SimulationState) {
@@ -9,7 +10,8 @@ function step(state: SimulationState) {
     weekly: tickCount % 7 === 0,
     monthly: currentDate.slice(5, 7) !== state.currentDate.slice(5, 7),
   };
-  const next: SimulationState = { ...state, currentDate, tickCount };
+  const countryStats = cycles.monthly ? growMonth(state) : state.countryStats;
+  const next: SimulationState = { ...state, currentDate, tickCount, countryStats };
   return { state: next, cycles };
 }
 

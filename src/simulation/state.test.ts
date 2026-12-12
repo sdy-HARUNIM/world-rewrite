@@ -86,7 +86,7 @@ describe('simulation save boundaries', () => {
   it('rejects malformed JSON, missing or extra fields, incompatible versions and clocks', () => {
     expect(() => restoreSimulation('{')).toThrow();
     for (const input of [null, [], {}, { ...initial, world: undefined }, { ...initial, camera: {} },
-      { ...initial, simulationSchemaVersion: 2 }, { ...initial, engineVersion: 'future' },
+      { ...initial, simulationSchemaVersion: 3 }, { ...initial, engineVersion: 'future' },
       { ...initial, rulesetVersion: 2 }, { ...initial, tickCount: '0' },
       { ...initial, tickCount: -1 }, { ...initial, tickCount: 1 },
       { ...initial, currentDate: '2026-12-05' }, { ...initial, startDate: '2026-02-29' }]) {

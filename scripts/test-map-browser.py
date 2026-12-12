@@ -58,6 +58,54 @@ def screenshot(page, name):
         page.screenshot(path=args.screenshots / (name + ".png"))
 
 
+countries = json.loads((Path(__file__).resolve().parents[1] / "src/data/world/countries.json").read_text())
+country_ids = {c["sourceRef"]: c["id"] for c in countries}
+
+
+def check_stats(page, ref):
+    panel = page.locator(".country-stats")
+    expect(panel).to_have_attribute("data-country", country_ids[ref])
+    expect(panel).to_contain_text("국가 전체 능력치")
+    expect(panel).to_contain_text("게임용 추정")
+    expect(panel.locator("dd")).to_have_count(5)
+    expect(panel.locator("dd").nth(3)).to_have_text("70 / 100")
+    expect(panel.locator("dd").nth(4)).to_have_text("0 / 100")
+    assert panel.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+    return panel.locator("dd").all_text_contents()[:3]
+
+
+def check_month(page, speed):
+    # Retain the same selected country, territory, camera and scroller across a real monthly tick.
+    tap(page, -102, 41)
+    before = check_stats(page, "USA")
+    button(page, "확대").click()
+    expect(page.locator("output")).to_have_text("1.5×")
+    camera = page.locator(".camera-layer")
+    transform = camera.get_attribute("transform")
+    scroller = page.locator(".details-scroll").element_handle()
+    offset = scroller.evaluate("e => e.scrollTop = 35")
+    button(page, f"{speed}×").click()
+    button(page, "재생").click()
+    expect(page.locator(".clock time")).to_have_text(re.compile("2027-01-"), timeout=26000 / speed + 8000)
+    button(page, "일시정지").click()
+    after = check_stats(page, "USA")
+    assert "미확정" not in before and all(a != b for a, b in zip(after, before)), (before, after)
+    expect(page.locator(".country-stats")).to_contain_text("2024년 추정")
+    expect(page.locator(".country-stats")).to_contain_text("World Bank WDI")
+    assert scroller.evaluate("e => e === document.querySelector('.details-scroll') && e.scrollTop") == offset
+    expect(camera).to_have_attribute("transform", transform)
+    expect(page.locator(".territory-details h3")).to_contain_text("United States")
+    expect(page.locator('[data-highlight="territory"]')).to_have_count(1)
+    page.wait_for_timeout(220)
+    assert check_stats(page, "USA") == after
+    if speed == 10:
+        scroller.evaluate("e => e.scrollTop = 82")
+        screenshot(page, "stats-month")
+    print(f"{speed}× monthly update, pause, selection, scroll and camera OK", flush=True)
+    button(page, "전체 보기").click()
+    button(page, "선택 해제").click()
+
+
 def check_retry(browser):
     world = json.loads((Path(__file__).resolve().parents[1] / "src/data/map/world.geojson").read_text())
     features = world["features"]
@@ -185,6 +233,9 @@ def check_diagnostics(browser):
     page.reload()
     layout(page)
     expect(summary).to_contain_text("측정 대기")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_timeout(100)
+    check_month(page, 30)
     assert not errors, errors
     context.close()
     return report
@@ -232,6 +283,9 @@ with sync_playwright() as pw:
         button(page, "전체 보기").click()
         tap(page, -102, 41)
         expect(page.locator(".territory-details h3")).to_contain_text("United States")
+        check_stats(page, "USA")
+        if width in (390, 844):
+            screenshot(page, "stats-" + str(width))
         map_box = page.locator(".world-map").bounding_box()
         panel_box = page.locator(".details").bounding_box()
         axis, size = ("y", "height") if width < height else ("x", "width")
@@ -239,6 +293,13 @@ with sync_playwright() as pw:
         button(page, "선택 해제").click()
         layout(page)
     screenshot(page, "desktop")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.wait_for_timeout(100)
+    for speed in (1, 5, 10):
+        requests.clear()
+        page.reload()
+        layout(page)
+        check_month(page, speed)
     button(page, "10×").click()
     button(page, "재생").click()
     land = page.locator(".map-land path").first.element_handle()
@@ -256,12 +317,15 @@ with sync_playwright() as pw:
         expect(page.locator(".territory-details h3")).to_contain_text(name)
         expect(page.locator('[data-highlight="territory"]')).to_have_attribute("stroke", "#ffd66e")
         if name == "French Guiana":
+            check_stats(page, "FRA")
             expect(page.locator('[data-highlight="country"]').first).to_have_attribute("stroke", "white")
             expect(page.locator(".flag")).to_have_attribute("src", "/world-rewrite/flags/fp-fr.svg")
         if name == "Russia":
+            check_stats(page, "RUS")
             expect(page.locator(".territory-details")).to_contain_text("단일 국가 미확정")
             screenshot(page, "portrait")
         if name == "Antarctica":
+            expect(page.locator(".country-stats")).to_have_count(0)
             expect(page.locator(".country-overview")).to_have_count(0)
         button(page, "닫기").click()
     delays = page.evaluate("window.delays.slice()")
@@ -324,14 +388,16 @@ with sync_playwright() as pw:
     button(page, "전체 보기").click()
     tap(page,-30,5)
     expect(page.locator(".highlights path")).to_have_count(0)
-    vat = next(c for c in json.loads((Path(__file__).resolve().parents[1] / "src/data/world/countries.json").read_text())
-               if c["sourceRef"] == "VAT")
+    vat = next(c for c in countries if c["sourceRef"] == "VAT")
     anchor = page.locator('[data-marker="' + vat["id"] + '"]')
     box=anchor.bounding_box()
     page.touchscreen.tap(box["x"]+box["width"]/2,box["y"]+box["height"]/2)
     expect(page.locator(".details-bar h2")).to_have_text(vat["currentName"])
+    assert check_stats(page, "VAT")[1:] == ["미확정", "미확정"]
+    expect(page.locator(".country-stats")).to_contain_text("2024년 중위 전망")
     start_transform = svg.get_attribute("transform")
     search(page, "사하라 아랍 민주 공화국")
+    assert check_stats(page, "SADR")[0] == "미확정"
     expect(page.locator(".territory-details")).to_have_count(0)
     expect(page.locator(".details-bar h2")).to_contain_text("사하라")
     expect(svg).to_have_attribute("transform", start_transform)
