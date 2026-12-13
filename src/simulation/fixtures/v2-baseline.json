@@ -1,0 +1,61 @@
+{
+  "base": "9ae075b5168a5edf485e9fc0fed9d3ee02469fd2",
+  "seed": 42,
+  "fixtures": [
+    {
+      "file": "v2-0.json.gz",
+      "tick": 0,
+      "date": "2026-12-06",
+      "rngState": 42,
+      "sha256": "823bf25cde3a89aad301721eb9827dcc31676f6d8ff48f9b15b244265e05bce5",
+      "gzipSha256": "ee172825715a7907809e9c6f25120dfb27c791e642f6fd8ab28e91967f833975"
+    },
+    {
+      "file": "v2-448.json.gz",
+      "tick": 448,
+      "date": "2028-02-27",
+      "rngState": 42,
+      "sha256": "0a75df7814049d28a3aed3b7d672fcb57504394dba6b489546f600303f1763fc",
+      "gzipSha256": "e0fc1ec4278b7e4f6aae562075aeb125c67019eb28e98f653db600f4e54bdcdf"
+    },
+    {
+      "file": "v2-450.json.gz",
+      "tick": 450,
+      "date": "2028-02-29",
+      "rngState": 1831565855,
+      "sha256": "a5c8662a7a57c4c0af42453313911533429256189d0faef2d3b7c39203bc1580",
+      "gzipSha256": "3baf0a14093ebaf3c46670fefa1b8da29ca56f697b246382af8501a36911eb2f"
+    }
+  ],
+  "worldSha256": "47cce582e4d9ed4e7965a811ed0b3251b2ead4000c345dabbe71b1f2d4424260",
+  "growth": [
+    {
+      "tick": 365,
+      "date": "2027-12-06",
+      "weekly": 52,
+      "monthly": 12,
+      "statsSha256": "9ec8ff58fd55fa93bd41caf9ce6f92922e9be9e101bfce452ad6186748a3bfbf"
+    },
+    {
+      "tick": 3653,
+      "date": "2036-12-06",
+      "weekly": 521,
+      "monthly": 120,
+      "statsSha256": "ee3316175237cfb53d674b0578ffef81927a0e07530d9e594903dac849d24304"
+    },
+    {
+      "tick": 18263,
+      "date": "2076-12-06",
+      "weekly": 2609,
+      "monthly": 600,
+      "statsSha256": "c4bb94007c26ca6c077beeb5a571d688bf9c7e7522cf9b7cc02f7c24ecbc4283"
+    },
+    {
+      "tick": 36524,
+      "date": "2126-12-06",
+      "weekly": 5217,
+      "monthly": 1200,
+      "statsSha256": "f4d7facbeb98165633c85cbcab9da92eb3aea782a1d772fbc39a2a8d07f5b2e7"
+    }
+  ]
+}

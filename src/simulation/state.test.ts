@@ -50,12 +50,15 @@ describe('simulation save boundaries', () => {
 
   it('continues the exact sequence and calendar from a midstream save', () => {
     const rng = nextRandom(nextRandom(initial.rng).rng).rng;
-    const current = advanceTicks({ ...initial, rng }, 50).state;
+    const early = restoreSimulation(serializeSimulation(advanceTicks({ ...initial, rng }, 6).state));
+    expect(early.rng.state).toBe(0xda56f3eb);
+    expect(sequence(early.rng)).toEqual(sequence(rng));
+    const current = advanceTicks(early, 44).state;
     const save = serializeSimulation(current);
     const restored = restoreSimulation(save);
     expect(restored).toEqual(current);
-    expect(restored.rng.state).toBe(0xda56f3eb);
-    expect(sequence(restored.rng)).toEqual(sequence(rng));
+    expect(restored.rng).not.toEqual(rng);
+    expect(sequence(restored.rng)).toEqual(sequence(current.rng));
     expect(advanceTicks(restored, 365)).toEqual(advanceTicks(current, 365));
     expect(serializeSimulation(restored)).toBe(save);
   });
@@ -86,7 +89,9 @@ describe('simulation save boundaries', () => {
   it('rejects malformed JSON, missing or extra fields, incompatible versions and clocks', () => {
     expect(() => restoreSimulation('{')).toThrow();
     for (const input of [null, [], {}, { ...initial, world: undefined }, { ...initial, camera: {} },
-      { ...initial, simulationSchemaVersion: 3 }, { ...initial, engineVersion: 'future' },
+      { ...initial, simulationSchemaVersion: 4 }, { ...initial, engineVersion: 'future' },
+      { ...initial, simulationSchemaVersion: 2 }, { ...initial, rulesetVersion: 'ruleset-v2' },
+      { ...initial, engineVersion: 'engine-v2' }, { ...initial, ai: undefined },
       { ...initial, rulesetVersion: 2 }, { ...initial, tickCount: '0' },
       { ...initial, tickCount: -1 }, { ...initial, tickCount: 1 },
       { ...initial, currentDate: '2026-12-05' }, { ...initial, startDate: '2026-02-29' }]) {
@@ -118,5 +123,111 @@ describe('simulation save boundaries', () => {
       expect(() => serializeSimulation({ ...initial, world: bad })).toThrow();
       expect(() => restoreSimulation(JSON.stringify({ ...initial, world: bad }))).toThrow();
     }
+  });
+});
+
+describe('AI-06/34/36/52 · v3 saves', () => {
+  const state = advanceTicks(createSimulation(42), 14).state;
+  const { ai } = state;
+  const row = ai.records[0]!;
+  const others = ai.records.slice(1);
+
+  function rejectRow(patch: object) {
+    const records = [{ ...row, ...patch }, ...others];
+    const json = JSON.stringify({ ...state, ai: { ...ai, records } });
+    expect(() => restoreSimulation(json), JSON.stringify(patch)).toThrow();
+  }
+
+  it('keeps saved order, traits and historical decisions after display and goal changes', () => {
+    const world = structuredClone(state.world);
+    const country = world.countries[0]!;
+    country.currentName = 'Renamed';
+    country.flagRef = 'changed';
+    country.codes.iso2 = 'ZZ';
+    const profile = { aggression: 0, riskTolerance: 100, developmentPreference: 0 };
+    expect(row.intent).toMatchObject({ createdTick: 7, expiresTick: 21, goalAtDecision: 'development' });
+    const changed = { ...row, profile, goal: 'defense' as const, goalSinceTick: 14 };
+    const edited = { ...state, world, ai: { ...ai, records: [changed, ...others].reverse() } };
+    expect(restoreSimulation(serializeSimulation(edited))).toEqual(edited);
+  });
+
+  it('requires a valid AI version, clock and one record per actual country ID', () => {
+    for (const invalid of [
+      null, [], { ...ai, version: 'ai-v2' }, { ...ai, samples: [] }, { ...ai, aiStartTick: undefined },
+      ...[-1, 0.5, 7, 15, '0'].map(aiStartTick => ({ ...ai, aiStartTick })),
+      { ...ai, records: null }, { ...ai, records: others }, { ...ai, records: [null, ...others] },
+    ]) expect(() => restoreSimulation(JSON.stringify({ ...state, ai: invalid }))).toThrow();
+    for (const countryId of ['c-999', others[0]!.countryId, undefined]) rejectRow({ countryId });
+  });
+
+  it('validates profiles, goal and evaluation times before saving or restoring', () => {
+    for (const patch of [
+      { log: [] }, { lastDecision: undefined }, { profile: null }, { goal: 'unknown' },
+      { goal: null }, { goalSinceTick: null }, { goalSinceTick: 0 }, { goalSinceTick: 8 },
+      { goalSinceTick: 14, lastEvaluationTick: 7 }, { lastEvaluationTick: 21 },
+      { lastEvaluationTick: 13 }, { lastEvaluationTick: null },
+      { profile: { ...row.profile, riskTolerance: 0.5 } }, { profile: { ...row.profile, aggression: -1 } },
+      { profile: { ...row.profile, developmentPreference: 101 } }, { profile: { ...row.profile, other: 1 } },
+    ]) rejectRow(patch);
+    const records = [{ ...row, profile: { ...row.profile, aggression: NaN } }, ...others];
+    expect(() => serializeSimulation({ ...state, ai: { ...ai, records } })).toThrow();
+  });
+
+  it('checks the historical decision even after the active intent is gone', () => {
+    const last = row.lastDecision!;
+    for (const patch of [
+      { action: 'unknown' }, { goalAtDecision: 'unknown' }, { targetCountryId: 'c-2' },
+      { createdTick: 0 }, { createdTick: 8 }, { createdTick: 21 },
+      { score: 49 }, { score: 50.5 }, { score: 101 }, { score: undefined }, { expiresTick: 21 },
+      { reasonCodes: [] }, { reasonCodes: ['other'] }, { reasonCodes: ['weighted-choice', 'hold'] },
+      { reasonCodes: ['sole-candidate', 'goal-match', 'goal-match'] },
+    ]) rejectRow({ intent: null, lastDecision: { ...last, ...patch } });
+    rejectRow({ intent: null, lastDecision: null });
+  });
+
+  it('requires the active intent, decision and deadlines to describe the same choice', () => {
+    const intent = row.intent!;
+    // Even matching fields cannot describe a sole 53-point action: hold also qualifies.
+    rejectRow({ intent: { ...intent, score: 53 }, lastDecision: { ...row.lastDecision, score: 53 } });
+    for (const patch of [
+      { action: 'hold' }, { goalAtDecision: 'survival' }, { createdTick: 14 }, { expiresTick: 20 },
+      { targetCountryId: 'c-2' }, { score: intent.score === 50 ? 51 : 50 },
+      { reasonCodes: ['weighted-choice', 'goal-match'] }, { actorCountryId: 'c-2' },
+    ]) rejectRow({ intent: { ...intent, ...patch } });
+    rejectRow({ lastDecision: null });
+    rejectRow({ nextActionTick: 20 });
+    const waits = row.cooldownUntil;
+    for (const patch of [
+      { [intent.action]: 34 }, { stabilize: undefined }, { hold: 35 },
+      { prepareDefense: 28 }, { prepareDefense: 36 }, { prepareDefense: 49 },
+    ]) rejectRow({ cooldownUntil: { ...waits, ...patch } });
+    const expired = advanceTicks(state, 7).state;
+    const records = [row, ...expired.ai.records.slice(1)];
+    expect(() => restoreSimulation(JSON.stringify({ ...expired, ai: { ...ai, records } }))).toThrow();
+  });
+
+  it('preserves past waits across a hold and rejects deadlines derived from that hold', () => {
+    const next = advanceTicks(state, 7).state;
+    const hold = next.ai.records.find(mind => mind.lastDecision?.action === 'hold')!;
+    expect(hold).toMatchObject({ intent: null, nextActionTick: 21, lastDecision: { createdTick: 21, score: 45 } });
+    expect(restoreSimulation(serializeSimulation(next))).toEqual(next);
+    for (const patch of [
+      { nextActionTick: 35 }, { lastDecision: null }, { lastDecision: { ...hold.lastDecision, score: 50 } },
+    ]) {
+      const records = next.ai.records.map(mind => mind === hold ? { ...mind, ...patch } : mind);
+      expect(() => restoreSimulation(JSON.stringify({ ...next, ai: { ...ai, records } }))).toThrow();
+    }
+  });
+
+  it('rejects active goals or intents on excluded countries and accepts their history', () => {
+    const world = structuredClone(state.world);
+    world.countries[0]!.participation = 'ineligible';
+    const excluded = { ...state, world };
+    expect(() => restoreSimulation(JSON.stringify(excluded))).toThrow();
+    const records = [{ ...row, goal: null, goalSinceTick: null, intent: null }, ...others];
+    const cleared = { ...excluded, ai: { ...ai, records } };
+    expect(restoreSimulation(serializeSimulation(cleared))).toEqual(cleared);
+    world.countries.find(country => country.sourceRef === 'SADR')!.status = 'extinct';
+    expect(() => restoreSimulation(JSON.stringify(cleared))).toThrow();
   });
 });

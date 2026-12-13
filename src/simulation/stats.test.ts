@@ -7,7 +7,7 @@ import { dataVersion, initialStats, providers, scopeNotes } from '../data/stats/
 import { allocateCountryId } from '../world/ids';
 import { createInitialWorld, restoreWorld } from '../world/state';
 import { Playback } from '../time/playback';
-import { advanceTick } from './engine';
+import { advanceTick, advanceTicks } from './engine';
 import { createSimulation, restoreSimulation, serializeSimulation } from './state';
 import { carryScale, limits, statSource, validateValues } from './stats';
 
@@ -140,15 +140,16 @@ function fixture(date: string, hash: string) {
   return saved;
 }
 
-describe('S27–30 · v1 and v2 compatibility', () => {
+describe('S27–30 / AI-32 · v1 migration and statistics compatibility', () => {
   const first = fixture('2026-12-06', '6ccb11a8d46a3c6f9d086841d32388e98cb2a6cd28898b4c64260a731761b95c');
   const leap = fixture('2028-02-29', 'fec34dccea2082c346b344995277acc30e010eebcfe1d0023adf043bc2fd7a1f');
 
-  it('keeps saved names in world v1 and simulation v2 while new worlds use the corrected names', () => {
+  it('keeps saved names in world v1 and simulation v3 while new worlds use the corrected names', () => {
     const saved = JSON.parse(first).world;
     const world = restoreWorld(JSON.stringify(saved));
     expect(world).toEqual(saved);
     const migrated = restoreSimulation(first);
+    expect(migrated.world).toEqual(saved);
     expect(restoreSimulation(serializeSimulation(migrated))).toEqual(migrated);
     const fresh = createInitialWorld();
     for (const [id, sourceRef, currentName] of [
@@ -175,13 +176,21 @@ describe('S27–30 · v1 and v2 compatibility', () => {
     playback.restore(leap);
     const { simulation: state, playing, speed } = playback.snapshot();
     expect([playing, speed]).toEqual([false, 1]);
-    expect(state).toMatchObject({ simulationSchemaVersion: 2, engineVersion: 'engine-v2', rulesetVersion: 'ruleset-v2',
+    expect(state).toMatchObject({ simulationSchemaVersion: 3, engineVersion: 'engine-v3', rulesetVersion: 'ruleset-v3',
       startDate: '2026-12-06', currentDate: '2028-02-29', tickCount: 450, rng: old.rng, world: old.world });
     expect(state.countryStats).toEqual(createSimulation(42, { startDate: old.currentDate }).countryStats);
+    expect(state.ai).toEqual({
+      version: 'ai-v1', aiStartTick: 450,
+      records: expected.ai.records.map(row => ({ ...row, nextActionTick: 450,
+        cooldownUntil: { develop: 450, prepareDefense: 450, stabilize: 450, exploreExpansion: 450 } })),
+    });
     const restored = restoreSimulation(serializeSimulation(state));
     expect(restored).toEqual(state);
     expect(advanceTick(restored)).toEqual(advanceTick(state));
     expect(advanceTick(state).state.currentDate).toBe('2028-03-01');
+    const beforeWeek = advanceTicks(restored, 4).state;
+    expect(beforeWeek.ai).toBe(restored.ai);
+    expect(advanceTick(beforeWeek).state.ai.records.every(row => row.lastEvaluationTick === 455)).toBe(true);
   });
 
   it('migrates an added ID and an extinct country without assigning statistics by name', () => {
@@ -195,6 +204,12 @@ describe('S27–30 · v1 and v2 compatibility', () => {
     expect(next.countryStats.at(-1)).toMatchObject({ countryId: id, sourceRef: null, populationMilli: null,
       economyMilli: null, militaryMilli: null, populationRatePpt: 0, economyRatePpt: 20_000_000_000 });
     expect(next.world).toEqual(world);
+    expect(next.ai.records).toHaveLength(203);
+    expect(next.ai.records.at(-1)?.countryId).toBe(id);
+    const week = advanceTicks(next, 7).state;
+    expect(week.ai.records.at(-1)?.lastEvaluationTick).toBe(7);
+    expect(week.ai.records.find(row => row.countryId === extinct.id)?.lastEvaluationTick).toBeNull();
+    expect(restoreSimulation(serializeSimulation(week))).toEqual(week);
     world.countries[0].sourceRef = 'REASSIGNED';
     expect(() => restoreSimulation(JSON.stringify(old))).toThrow();
   });

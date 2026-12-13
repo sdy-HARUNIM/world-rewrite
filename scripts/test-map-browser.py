@@ -74,10 +74,62 @@ def check_stats(page, ref):
     return panel.locator("dd").all_text_contents()[:3]
 
 
+def check_ai(page, ref):
+    panel = page.locator(".country-ai")
+    expect(panel).to_have_attribute("data-country", country_ids[ref])
+    expect(panel.locator(".note")).to_contain_text("능력치나 영토를 바꾸거나 전쟁을 일으키지 않습니다")
+    assert panel.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+    return panel
+
+
+def check_initial_ai(page, width):
+    ai = check_ai(page, "USA")
+    expect(ai.locator(":scope > dl dd")).to_have_text([
+        "평가 가능 · 아직 평가하지 않음", "목표 없음", "활성 의도 없음", "7일 후"])
+    expect(ai.locator("details dl")).to_be_hidden()
+    ai.evaluate("e => e.scrollIntoView({block:'start'})")
+    if width in (390, 844):
+        screenshot(page, f"ai-before-{width}")
+    ai.locator("summary").click()
+    expect(ai.locator("details dd")).to_have_text(["60 / 100", "68 / 100", "25 / 100"])
+    ai.locator("details dl").evaluate("e => e.scrollIntoView({block:'center'})")
+    expect(ai.locator("details dd").last).to_be_in_viewport()
+    if width in (390, 844):
+        screenshot(page, f"ai-profile-{width}")
+
+
+def check_first_week(page, ai, camera, transform):
+    # At 1×, check the rendered day before and after the very first decision.
+    page.wait_for_function("document.querySelector('.clock time').textContent === '2026-12-12'", timeout=14000)
+    expect(ai.locator(":scope > dl dd")).to_have_text([
+        "평가 가능 · 아직 평가하지 않음", "목표 없음", "활성 의도 없음", "1일 후"])
+    page.wait_for_function("document.querySelector('.clock time').textContent === '2026-12-13'")
+    button(page, "일시정지").click()
+    expect(ai.locator(":scope > dl dd")).to_have_text(["평가 가능", "확장", "확장 가능성 탐색", "7일 후"])
+    expect(ai.locator("details dl")).to_be_visible()
+    expect(ai.locator("details dd")).to_have_text(["60 / 100", "68 / 100", "25 / 100"])
+    expect(camera).to_have_attribute("transform", transform)
+    expect(page.locator(".territory-details h3")).to_contain_text("United States")
+    ai.evaluate("e => e.scrollIntoView({block:'start'})")
+    screenshot(page, "ai-week-portrait")
+    page.set_viewport_size({"width": 844, "height": 390})
+    layout(page)
+    ai.evaluate("e => e.scrollIntoView({block:'start'})")
+    expect(ai.locator("details dd")).to_have_text(["60 / 100", "68 / 100", "25 / 100"])
+    screenshot(page, "ai-week-landscape")
+    page.set_viewport_size({"width": 390, "height": 844})
+    layout(page)
+    expect(page.locator(".clock time")).to_have_text("2026-12-13")
+    expect(ai.locator(":scope > dl dd")).to_have_text(["평가 가능", "확장", "확장 가능성 탐색", "7일 후"])
+    print("Day 6 → 7 AI, paused rotation, profile and camera OK", flush=True)
+
+
 def check_month(page, speed):
     # Retain the same selected country, territory, camera and scroller across a real monthly tick.
     tap(page, -102, 41)
     before = check_stats(page, "USA")
+    ai = check_ai(page, "USA")
+    ai.locator("summary").click()
     button(page, "확대").click()
     expect(page.locator("output")).to_have_text("1.5×")
     camera = page.locator(".camera-layer")
@@ -86,9 +138,20 @@ def check_month(page, speed):
     offset = scroller.evaluate("e => e.scrollTop = 35")
     button(page, f"{speed}×").click()
     button(page, "재생").click()
+    if speed == 1:
+        check_first_week(page, ai, camera, transform)
+        scroller.evaluate("e => e.scrollTop = 35")
+        button(page, "재생").click()
     expect(page.locator(".clock time")).to_have_text(re.compile("2027-01-"), timeout=26000 / speed + 8000)
     button(page, "일시정지").click()
     after = check_stats(page, "USA")
+    expect(ai.locator(":scope > dl dd").first).to_have_text("평가 가능")
+    expect(ai.locator("details dd")).to_have_text(["60 / 100", "68 / 100", "25 / 100"])
+    if speed == 30:
+        expect(ai).to_contain_text("최근 선택")
+        expect(ai).to_contain_text(re.compile(r"[0-9]+점 · [0-9]+틱"))
+    else:
+        expect(ai).not_to_contain_text("최근 선택")
     assert "미확정" not in before and all(a != b for a, b in zip(after, before)), (before, after)
     expect(page.locator(".country-stats")).to_contain_text("2024년 추정")
     expect(page.locator(".country-stats")).to_contain_text("World Bank WDI")
@@ -96,7 +159,9 @@ def check_month(page, speed):
     expect(camera).to_have_attribute("transform", transform)
     expect(page.locator(".territory-details h3")).to_contain_text("United States")
     expect(page.locator('[data-highlight="territory"]')).to_have_count(1)
+    paused_ai = ai.inner_text()
     page.wait_for_timeout(220)
+    assert ai.inner_text() == paused_ai
     assert check_stats(page, "USA") == after
     if speed == 10:
         scroller.evaluate("e => e.scrollTop = 82")
@@ -146,6 +211,39 @@ def check_retry(browser):
         expect(result).to_have_value(re.compile("최근 재시도 #2 fetch"))
         page.close()
     return len(issues)
+
+
+def check_ai_report(report):
+    latest = re.search(r"주간 AI · (\d+)틱 평가 202개국 / 제외 0개국", report)
+    assert latest and int(latest[1]) >= 238 and int(latest[1]) % 7 == 0, report
+    counts = {}
+    for label in ("목표", "활성 의도", "신규 선택", "기존 의도 유지"):
+        line = next(row for row in report.splitlines() if row.startswith(label))
+        counts[label] = [int(n) for n in re.findall(r"\d+", line)]
+    retained, waiting = counts["기존 의도 유지"]
+    choices = counts["신규 선택"]
+    assert sum(counts["목표"]) == sum(choices) + retained + waiting == 202, counts
+    assert sum(counts["활성 의도"]) == sum(choices[1:]) + retained, counts
+    draws = re.search(r"복수 후보 추첨 (\d+)회 / 전역 난수 소비 (\d+)회", report)
+    assert draws and int(draws[1]) > 0 and draws[1] == draws[2], report
+    for label in ("AI 처리", "주간 전체 틱", "월별 성장 동시 틱"):
+        assert re.search(label + r" 중앙값 [0-9.]+ ms / P95 [0-9.]+ ms / 최대 [0-9.]+ ms / [1-9]\d*회", report)
+
+
+def screenshot_report(page, result, prefix, name):
+    if not args.screenshots:
+        return
+    # Measure the wrapped lines above the requested section without changing the live report.
+    result.evaluate("""(field, prefix) => {
+        const copy = field.cloneNode();
+        copy.style.cssText = 'position:absolute;visibility:hidden;height:0;width:' + field.offsetWidth + 'px';
+        field.after(copy);
+        copy.value = field.value.slice(0, field.value.indexOf(prefix));
+        field.scrollTop = copy.scrollHeight - parseFloat(getComputedStyle(copy).lineHeight) - 12;
+        copy.remove();
+        field.scrollIntoView({block:'nearest'});
+    }""", prefix)
+    screenshot(page, name)
 
 
 def check_diagnostics(browser):
@@ -204,6 +302,8 @@ def check_diagnostics(browser):
         search(page, "대한민국")
         expect(page.locator(".details-bar h2")).to_have_text("대한민국")
         button(page, "선택 해제").click()
+    # 2027-08-01 is tick 238, the first simultaneous monthly growth and weekly AI tick.
+    page.wait_for_function("document.querySelector('.clock time').textContent >= '2027-08-01'", timeout=15000)
     summary.click()
     button(page, "측정 종료").click()
     expect(summary).to_contain_text("측정 종료")
@@ -214,10 +314,15 @@ def check_diagnostics(browser):
     expect(button(page, "일시정지")).to_be_visible()
     button(page, "일시정지").click()
     report = result.input_value()
+    check_ai_report(report)
     button(page, "결과 복사").click()
     expect(page.get_by_text("복사했습니다.", exact=True)).to_be_visible()
-    assert page.evaluate("navigator.clipboard.readText()") == result.input_value()
+    copied = page.evaluate("navigator.clipboard.readText()")
+    assert copied == result.input_value()
+    check_ai_report(copied)
     screenshot(page, "diagnostics")
+    screenshot_report(page, result, "주간 AI", "diagnostics-ai")
+    screenshot_report(page, result, "AI 처리", "diagnostics-ai-timing")
     page.set_viewport_size({"width": 844, "height": 390})
     layout(page)
     screenshot(page, "diagnostics-landscape")
@@ -230,6 +335,7 @@ def check_diagnostics(browser):
     button(page, "초기화").click()
     expect(result).to_have_value(re.compile("선택 반응 미측정"))
     expect(result).to_have_value(re.compile("최초 로딩 fetch"))
+    expect(result).not_to_have_value(re.compile("주간 AI"))
     page.reload()
     layout(page)
     expect(summary).to_contain_text("측정 대기")
@@ -286,6 +392,7 @@ with sync_playwright() as pw:
         check_stats(page, "USA")
         if width in (390, 844):
             screenshot(page, "stats-" + str(width))
+        check_initial_ai(page, width)
         map_box = page.locator(".world-map").bounding_box()
         panel_box = page.locator(".details").bounding_box()
         axis, size = ("y", "height") if width < height else ("x", "width")
@@ -318,6 +425,7 @@ with sync_playwright() as pw:
         expect(page.locator('[data-highlight="territory"]')).to_have_attribute("stroke", "#ffd66e")
         if name == "French Guiana":
             check_stats(page, "FRA")
+            check_ai(page, "FRA")
             expect(page.locator('[data-highlight="country"]').first).to_have_attribute("stroke", "white")
             expect(page.locator(".flag")).to_have_attribute("src", "/world-rewrite/flags/fp-fr.svg")
         if name == "Russia":
@@ -326,6 +434,7 @@ with sync_playwright() as pw:
             screenshot(page, "portrait")
         if name == "Antarctica":
             expect(page.locator(".country-stats")).to_have_count(0)
+            expect(page.locator(".country-ai")).to_have_count(0)
             expect(page.locator(".country-overview")).to_have_count(0)
         button(page, "닫기").click()
     delays = page.evaluate("window.delays.slice()")
@@ -394,10 +503,16 @@ with sync_playwright() as pw:
     page.touchscreen.tap(box["x"]+box["width"]/2,box["y"]+box["height"]/2)
     expect(page.locator(".details-bar h2")).to_have_text(vat["currentName"])
     assert check_stats(page, "VAT")[1:] == ["미확정", "미확정"]
+    expect(check_ai(page, "VAT").locator(":scope > dl dd").nth(1)).to_have_text("생존")
     expect(page.locator(".country-stats")).to_contain_text("2024년 중위 전망")
     start_transform = svg.get_attribute("transform")
     search(page, "사하라 아랍 민주 공화국")
     assert check_stats(page, "SADR")[0] == "미확정"
+    missing_ai = check_ai(page, "SADR")
+    expect(missing_ai.locator(":scope > dl dd").nth(1)).to_have_text("생존")
+    expect(missing_ai.locator(":scope > dl dd").nth(2)).to_have_text(re.compile("^(안정화|활성 의도 없음 · 현상 유지)$"))
+    missing_ai.evaluate("e => e.scrollIntoView({block:'start'})")
+    screenshot(page, "ai-missing-stats")
     expect(page.locator(".territory-details")).to_have_count(0)
     expect(page.locator(".details-bar h2")).to_contain_text("사하라")
     expect(svg).to_have_attribute("transform", start_transform)

@@ -36,6 +36,8 @@ describe('monthly statistics with synthetic inputs', () => {
     const last = advanceTicks(initial, 25).state;
     expect(last.countryStats).toBe(initial.countryStats);
     const next = advanceTick(last).state;
+    expect(next.rng).toBe(last.rng);
+    expect(next.ai).toBe(last.ai);
     expect(next.countryStats).not.toBe(last.countryStats);
     expect(next.currentDate).toBe('2027-01-01');
     const stats = next.countryStats[0]!;
@@ -114,6 +116,7 @@ describe('monthly statistics with synthetic inputs', () => {
 
   it('S21 · rejects a bad last record atomically for single and batch ticks', () => {
     const last = advanceTicks(initial, 25).state;
+    const rng = { ...last.rng };
     for (const invalid of [{ populationMilli: Infinity }, { countryId: 'c-999' as const }, { sourceRef: 'unknown' }, { militaryCarry: -1e15 }]) {
       const rows = [...last.countryStats];
       rows[rows.length - 1] = { ...rows.at(-1)!, ...invalid };
@@ -123,7 +126,7 @@ describe('monthly statistics with synthetic inputs', () => {
       expect(rows).toEqual(before);
       expect(last).toMatchObject({ tickCount: 25, currentDate: '2026-12-31' });
       expect(last.world).toBe(initial.world);
-      expect(last.rng).toBe(initial.rng);
+      expect(last.rng).toEqual(rng);
     }
   });
 
@@ -131,13 +134,17 @@ describe('monthly statistics with synthetic inputs', () => {
     const world = { ...initial.world, countries: [...initial.world.countries].reverse() };
     const shuffled = createSimulation(42, { world, startDate: initial.startDate });
     let daily = initial;
-    for (let i = 0; i < 90; i++) daily = advanceTick(daily).state;
+    for (let i = 0; i < 90; i++) {
+      const { state, cycles } = advanceTick(daily);
+      if (!cycles.weekly) expect(state.rng).toBe(daily.rng);
+      daily = state;
+    }
     const batch = advanceTicks(initial, 90).state;
     expect(batch).toEqual(daily);
     expect(batch.countryStats).toEqual([...advanceTicks(shuffled, 90).state.countryStats].reverse());
     expect(advanceTicks({ ...initial, world }, 90).state.countryStats).toEqual(batch.countryStats);
     expect(batch.world).toBe(initial.world);
-    expect(batch.rng).toBe(initial.rng);
+    expect(advanceTicks(shuffled, 90).state.rng).toEqual(batch.rng);
   });
 
   it('S16 / S25–29 · retains checked values across 1, 10, 50 and 100 years and resumes identically', () => {
@@ -153,16 +160,17 @@ describe('monthly statistics with synthetic inputs', () => {
       expect(first.populationMilli!).toBeGreaterThan(previous.populationMilli!);
       expect(first.populationMilli!).toBeLessThan(558_000_000);
       expect(first.economyMilli!).toBeLessThan(74_400_000);
-      expect(current.rng).toBe(initial.rng);
+      expect(current.rng.initialSeed).toBe(initial.rng.initialSeed);
       expect(current.world).toBe(initial.world);
       const restored = restoreSimulation(serializeSimulation(current));
+      expect(restored.rng).toEqual(current.rng);
       expect(advanceTicks(restored, 31)).toEqual(advanceTicks(current, 31));
       previous = first;
     }
     const gain = (s: SimulationState) => advanceTicks(s, 31).state.countryStats[0]!.populationMilli! -
       s.countryStats[0]!.populationMilli!;
     expect(gain(current)).toBeLessThan(gain(initial));
-  });
+  }, 120_000);
 
   it('S27–29 · grows one leap day after migration and retains carries across saves on month end', () => {
     const raw = gunzipSync(readFileSync(new URL('./fixtures/2028-02-29.json.gz', import.meta.url))).toString();

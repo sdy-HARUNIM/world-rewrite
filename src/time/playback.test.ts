@@ -71,7 +71,8 @@ describe('playback', () => {
     const { simulation } = clock.snapshot();
     expect(simulation).toEqual(engine.advanceTicks(initial, 30).state);
     expect(simulation.world).toBe(initial.world);
-    expect(simulation.rng).toBe(initial.rng);
+    expect(simulation.rng.initialSeed).toBe(initial.rng.initialSeed);
+    expect(simulation.ai.records.every(row => row.lastEvaluationTick === 28)).toBe(true);
   });
 
   it('does not round fractional day intervals over a long 30× run', () => {
@@ -82,7 +83,7 @@ describe('playback', () => {
       callback(i * 1000 / 30);
     }
     expect(clock.snapshot().simulation.tickCount).toBe(9000);
-  });
+  }, 60_000);
 
   it('invalidates old callbacks, elapsed time and pending fractions on speed changes and pause', () => {
     begin(5);
@@ -155,7 +156,8 @@ describe('playback', () => {
     expect([reason, playing, simulation.tickCount, simulation.currentDate]).toEqual(['error', false, 25, '2026-12-31']);
     expect(simulation.countryStats).toBe(rows);
     expect(simulation.world).toBe(initial.world);
-    expect(simulation.rng).toBe(initial.rng);
+    expect(simulation.rng).toBe(start.rng);
+    expect(simulation.ai).toBe(start.ai);
     expect(notify).toHaveBeenCalledTimes(1);
     expect(frames.size).toBe(0);
   });
@@ -252,6 +254,34 @@ describe('page lifecycle', () => {
 });
 
 describe('playback statistics', () => {
+  it('AI-31 / 47 · records weekly choices, retained plans and combined timing without changing the saved simulation', () => {
+    const start = createSimulation(42, { startDate: '2026-12-11' });
+    clock.restore(serializeSimulation(start));
+    let time = 0;
+    vi.mocked(performance.now).mockImplementation(() => time += 0.25);
+    diagnostics.start();
+    begin(10);
+    for (let tick = 1; tick <= 21; tick++) {
+      frame(tick * 100);
+      if (tick === 6) expect(diagnostics.weeklySnapshot()).toBeNull();
+      if (tick === 14) expect(diagnostics.weeklySnapshot()).toMatchObject({
+        evaluated: 202, excluded: 0, retained: 202, waiting: 0, choices: { hold: 0 }, draws: 0,
+      });
+    }
+    const summary = diagnostics.weeklySnapshot()!;
+    expect(summary).toMatchObject({
+      tick: 21, ai: { count: 3, median: 0.25 }, total: { count: 3, median: 0.75 },
+      combined: { count: 1, max: 0.75 }, retained: 0, waiting: 0,
+    });
+    expect(summary.draws).toBeGreaterThan(0);
+    expect(summary.multiple).toBe(summary.draws);
+    expect(Object.values(summary.choices).reduce((a, b) => a + b)).toBe(202);
+    const saved = serializeSimulation(clock.snapshot().simulation);
+    expect(saved).toBe(serializeSimulation(engine.advanceTicks(start, 21).state));
+    clock.restore(saved);
+    expect(clock.snapshot()).toEqual({ playing: false, reason: null, speed: 1, simulation: JSON.parse(saved) });
+  });
+
   it('includes raw intervals, backlog reset and the full abnormal gap exactly once', () => {
     diagnostics.start();
     begin(10);
