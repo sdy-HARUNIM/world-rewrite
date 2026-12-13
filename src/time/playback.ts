@@ -11,6 +11,7 @@ const BACKLOG_MS = 1000;
 const STOP_GAP_MS = 1000;
 const DAY_MS = 1000;
 const ROUNDING_TOLERANCE_MS = 1e-7;
+const nowMs = () => performance.now();
 
 type StopReason = 'background' | 'gap' | 'end' | 'error' | null;
 
@@ -146,7 +147,14 @@ export class Playback {
     for (let i = 0; i < MAX_TICKS && this.pending + ROUNDING_TOLERANCE_MS >= DAY_MS; i++) {
       if (i > 0 && performance.now() - started >= BUDGET_MS) break;
       try {
-        simulation = advanceTick(simulation).state;
+        const timed = sample && (simulation.tickCount + 1) % 7 === 0;
+        const tickStart = timed ? nowMs() : 0;
+        const result = advanceTick(simulation, timed ? nowMs : undefined);
+        simulation = result.state;
+        if (result.weekly) {
+          this.diagnostics?.recordWeek(simulation.ai.records, simulation.tickCount, result.weekly,
+            result.weekly.aiMs, nowMs() - tickStart, result.cycles.monthly);
+        }
       } catch {
         reason = 'error';
         break;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { diagnosticsEnabled, FRAME_LIMIT, MapDiagnostics } from './diagnostics';
+import { diagnosticsEnabled, FRAME_LIMIT, WEEK_LIMIT, MapDiagnostics } from './diagnostics';
 import { countryOnly, emptySelection } from './selection';
 
 describe('opt-in map diagnostics', () => {
@@ -122,4 +122,45 @@ describe('opt-in map diagnostics', () => {
     expect(d.snapshot()).toMatchObject({ fps: null, limited: false });
     expect(d.initialLoad).toMatchObject({ fetchMs: 20 });
   });
+});
+
+it('summarizes measured weeks separately from combined monthly ticks and bounds samples', () => {
+  const d = new MapDiagnostics();
+  const sample = { multiple: 2, draws: 2 };
+  const decision = {
+    action: 'develop', createdTick: 7, targetCountryId: null, goalAtDecision: 'development',
+    score: 80, reasonCodes: ['sole-candidate', 'goal-match'],
+  } as const;
+  const record = {
+    countryId: 'c-1', lastEvaluationTick: 7, goal: 'development', goalSinceTick: 7,
+    profile: { aggression: 20, riskTolerance: 50, developmentPreference: 80 },
+    lastDecision: decision, intent: { ...decision, expiresTick: 21 },
+    nextActionTick: 21, cooldownUntil: { develop: 35, prepareDefense: 0, stabilize: 0, exploreExpansion: 0 },
+  } as const;
+  d.recordWeek([record], 7, sample, 1, 2, false);
+  expect(d.weeklySnapshot()).toBeNull();
+  d.start();
+  d.recordWeek([record], 7, sample, 1, 2, false);
+  expect(d.weeklySnapshot()?.combined).toBeNull();
+  expect(d.weeklySnapshot()).toMatchObject({ choices: { develop: 1 }, retained: 0, waiting: 0 });
+  d.recordWeek([{ ...record, lastEvaluationTick: 14 },
+    { ...record, countryId: 'c-2', goal: null, goalSinceTick: null, intent: null }], 14, sample, 2, 4, true);
+  d.stop();
+  d.recordWeek([], 21, sample, 9, 9, true);
+  expect(d.weeklySnapshot()).toMatchObject({
+    tick: 14, evaluated: 1, excluded: 1, goals: { development: 1 }, intents: { develop: 1 },
+    choices: { develop: 0, hold: 0 }, retained: 1, waiting: 0,
+    multiple: 4, draws: 4, ai: { median: 1.5, p95: 2 }, total: { median: 3, max: 4 }, combined: { count: 1, p95: 4 },
+  });
+  d.start();
+  d.recordWeek([{ ...record, lastEvaluationTick: 14, intent: null }], 14, { multiple: 0, draws: 0 }, 1, 2, false);
+  expect(d.weeklySnapshot()).toMatchObject({ choices: { hold: 0 }, retained: 0, waiting: 1 });
+  d.start();
+  for (let i = 1; i <= WEEK_LIMIT + 1; i++) d.recordWeek([], i * 7, sample, 1, 2, false);
+  expect(d.weeklySnapshot()).toMatchObject({
+    tick: (WEEK_LIMIT + 1) * 7, draws: (WEEK_LIMIT + 1) * 2, limited: true,
+    ai: { count: WEEK_LIMIT }, total: { count: WEEK_LIMIT },
+  });
+  d.reset();
+  expect(d.weeklySnapshot()).toBeNull();
 });

@@ -1,5 +1,6 @@
 import type { Country, CountryId, Territory, WorldState } from '../world/schema';
 import { displayedCountry, type Selection } from '../map/selection';
+import { CountryAIDetails } from './CountryAI';
 import { CountryStatsDetails } from './CountryStats';
 import { FlagImage, flagAsset } from './FlagImage';
 
@@ -41,6 +42,7 @@ export function SelectionPanel({ world, selection, mode, setMode, clear }: Props
         <small><i style={{ background: country.color }} /> 기본 지도색 {country.color}</small></div>
         {flagAsset(country) === 'fp-af' && <small>국기는 UN 대표용 도안입니다.</small>}</section>}
       {country && <CountryStatsDetails id={country.id} />}
+      {country && <CountryAIDetails country={country} />}
       {territory && <TerritoryDetails t={territory} countries={world.countries} />}
       <button type="button" className="clear-selection" onClick={clear}>선택 해제</button>
     </div>}

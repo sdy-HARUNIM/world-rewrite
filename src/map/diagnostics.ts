@@ -1,3 +1,5 @@
+import type { DrawCounts } from '../simulation/ai/decision';
+import type { CountryMind } from '../simulation/ai/weekly';
 import { PlaybackStatistics } from '../time/statistics';
 import type { LoadTiming } from './loadWorld';
 import type { Selection } from './selection';
@@ -6,6 +8,26 @@ export const LONG_FRAME_MS = 50;
 export const INPUT_GAP_MS = 100;
 export const FRAME_LIMIT = 36_000;
 export const SELECTION_LIMIT = 2_000;
+export const WEEK_LIMIT = 6_000;
+
+function weekSummary(records: readonly CountryMind[], tick: number) {
+  const goals = { survival: 0, development: 0, defense: 0, expansion: 0 };
+  const intents = { develop: 0, prepareDefense: 0, stabilize: 0, exploreExpansion: 0 };
+  const choices = { ...intents, hold: 0 };
+  let evaluated = 0;
+  let retained = 0;
+  let waiting = 0;
+  for (const { lastEvaluationTick, goal, intent, lastDecision } of records) {
+    if (lastEvaluationTick !== tick) continue;
+    evaluated++;
+    if (goal) goals[goal]++;
+    if (intent) intents[intent.action]++;
+    if (lastDecision?.createdTick === tick) choices[lastDecision.action]++;
+    else if (intent) retained++;
+    else waiting++;
+  }
+  return { tick, evaluated, excluded: records.length - evaluated, goals, intents, choices, retained, waiting };
+}
 
 export function diagnosticsEnabled(search: string) {
   const values = new URLSearchParams(search).getAll('diagnostics');
@@ -36,6 +58,10 @@ export class MapDiagnostics {
   latestRetry?: LoadTiming & { attempt: number };
   private frames: number[] = [];
   private selections: number[] = [];
+  private weeks: { aiMs: number; tickMs: number; monthly: boolean }[] = [];
+  private latestWeek?: ReturnType<typeof weekSummary>;
+  private multiple = 0;
+  private draws = 0;
   private previousFrame?: number;
   private lastMotion?: number;
   private pending?: { target: Selection; start: number };
@@ -55,9 +81,32 @@ export class MapDiagnostics {
   reset() {
     this.stop();
     this.playback.reset();
+    this.weeks = [];
+    this.latestWeek = undefined;
+    this.multiple = this.draws = 0;
     this.started = null;
     this.frames = [];
     this.selections = [];
+  }
+
+  recordWeek(records: readonly CountryMind[], tick: number, counts: DrawCounts,
+    aiMs: number, tickMs: number, monthly: boolean) {
+    if (!this.active) return;
+    if (this.weeks.length < WEEK_LIMIT) this.weeks.push({ aiMs, tickMs, monthly });
+    this.latestWeek = weekSummary(records, tick);
+    this.multiple += counts.multiple;
+    this.draws += counts.draws;
+  }
+
+  weeklySnapshot() {
+    if (!this.latestWeek) return null;
+    return {
+      ...this.latestWeek, multiple: this.multiple, draws: this.draws,
+      ai: statistics(this.weeks.map(w => w.aiMs))!,
+      total: statistics(this.weeks.map(w => w.tickMs))!,
+      combined: statistics(this.weeks.filter(w => w.monthly).map(w => w.tickMs)),
+      limited: this.weeks.length === WEEK_LIMIT,
+    };
   }
 
   motion(now: number) {
