@@ -9,6 +9,7 @@ const load = async file => (await runnerImport('./src/simulation/' + file + '.ts
 const { createSimulation, restoreSimulation, serializeSimulation } = await load('state');
 const { advanceTick, advanceTicks } = await load('engine');
 const { nextRandom } = await load('random');
+const { createInitialWorld } = (await runnerImport('./src/world/state.ts')).module;
 const { buildSituations } = await load('ai/analysis');
 const { actions, actionScores, goals, goalScores } = await load('ai/decision');
 const longSeeds = [0, 42, 4294967295];
@@ -150,7 +151,7 @@ function checkpoint(state, reference, data, midpoint, timing) {
 }
 
 function run(seed) {
-  let state = createSimulation(seed);
+  let state = createSimulation(seed, { world: createInitialWorld(), startDate: '2026-12-06' });
   assert.equal(state.rng.state, seed);
   const { records } = state.ai;
   assert.equal(records.length, 202);

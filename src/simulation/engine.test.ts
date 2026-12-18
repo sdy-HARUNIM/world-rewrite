@@ -1,3 +1,4 @@
+import { createInitialWorld } from '../world/state';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { buildSituations } from './ai/analysis';
@@ -37,7 +38,7 @@ describe('Gregorian calendar', () => {
 });
 
 describe('requested daily ticks', () => {
-  const initial = createSimulation(0);
+  const initial = createSimulation(0, { world: createInitialWorld(), startDate: '2026-12-06' });
 
   it('starts at tick zero and preserves all references on a zero-day request', () => {
     expect(initial).toMatchObject({

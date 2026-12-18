@@ -1,12 +1,12 @@
 import { elapsedDays } from './calendar';
-import { carryScale, checkRoster, limits, rateScale, validateValues, type CountryStats } from './stats';
+import { carryScale, checkRoster, limits, rateScale, validateValues, type CountryStats, type StatsMode } from './stats';
 import type { SimulationState } from './state';
 
 // BigInt is confined to arithmetic. Saves use safe integers for both components.
 const unit = BigInt(carryScale);
 const year = 12n * BigInt(rateScale);
 
-function split(value: bigint, limit: number) {
+export function split(value: bigint, limit: number) {
   const bounded = value < 0n ? 0n : value > BigInt(limit) * unit ? BigInt(limit) * unit : value;
   const milli = (bounded + unit / 2n) / unit;
   return { milli: Number(milli), carry: Number(bounded - milli * unit), exact: bounded };
@@ -32,7 +32,7 @@ function grow(current: number | null, carry: number | null, initial: number | nu
   return split(x + delta, limits[factor]);
 }
 
-function growCountry(s: CountryStats, days: bigint, month: bigint): CountryStats {
+function growCountry(s: CountryStats, days: bigint, month: bigint, mode: StatsMode): CountryStats {
   const p = grow(s.populationMilli, s.populationCarry, s.initialPopulationMilli, s.populationRatePpt, 'population', days, month);
   const e = grow(s.economyMilli, s.economyCarry, s.initialEconomyMilli, s.economyRatePpt, 'economy', days, month);
   let military = null;
@@ -47,7 +47,7 @@ function growCountry(s: CountryStats, days: bigint, month: bigint): CountryStats
     economyMilli: e?.milli ?? null, economyCarry: e?.carry ?? null,
     militaryMilli: military?.milli ?? null, militaryCarry: military?.carry ?? null,
   };
-  validateValues(next);
+  validateValues(next, mode);
   return Object.freeze(next);
 }
 
@@ -59,7 +59,7 @@ export function growMonth(state: SimulationState) {
   const prefix = currentDate.slice(0, 7);
   const periods = new Map<string, bigint>();
   return Object.freeze(countryStats.map(s => {
-    validateValues(s);
+    validateValues(s, state.war.mode);
     const from = s.growthStartDate;
     let days = periods.get(from);
     if (days === undefined) {
@@ -68,6 +68,6 @@ export function growMonth(state: SimulationState) {
       periods.set(from, days);
     }
     if (countries.get(s.countryId)!.status === 'extinct') return s;
-    return growCountry(s, days, month);
+    return growCountry(s, days, month, state.war.mode);
   }));
 }

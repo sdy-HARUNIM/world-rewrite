@@ -69,7 +69,9 @@ function validQuantity(initial: Milli, current: Milli, carry: Milli, max: number
     (current > 0 || carry >= 0) && (current < max || carry <= 0);
 }
 
-export function validateValues(s: CountryStats) {
+export type StatsMode = 'legacy' | 'disabled' | 'enabled';
+
+export function validateValues(s: CountryStats, mode: StatsMode = 'legacy') {
   if (!validQuantity(s.initialPopulationMilli, s.populationMilli, s.populationCarry, limits.population) ||
       !validQuantity(s.initialEconomyMilli, s.economyMilli, s.economyCarry, limits.economy) ||
       !validQuantity(s.initialMilitaryMilli, s.militaryMilli, s.militaryCarry, limits.military) ||
@@ -78,7 +80,8 @@ export function validateValues(s: CountryStats) {
       (s.militaryMilli !== null && (s.populationMilli === null || s.economyMilli === null)) ||
       !integer(s.populationRatePpt, -20_000_000_000, 30_000_000_000) ||
       !integer(s.economyRatePpt, -20_000_000_000, 40_000_000_000) ||
-      s.stability !== 70 || s.warFatigue !== 0) {
+      !integer(s.stability, 0, 100) || !integer(s.warFatigue, 0, 100) ||
+      (mode !== 'enabled' && (s.stability !== 70 || s.warFatigue !== 0))) {
     throw new RangeError('Invalid country statistics for ' + s.countryId);
   }
 }
@@ -122,7 +125,8 @@ export function checkRoster(rows: readonly CountryStats[], world: WorldState) {
   return countries;
 }
 
-export function readCountryStats(input: unknown, world: WorldState, start: string, current: string) {
+export function readCountryStats(input: unknown, world: WorldState, start: string, current: string,
+  mode: StatsMode = 'legacy') {
   if (!Array.isArray(input)) throw new Error('Expected country statistics array');
   const rows: CountryStats[] = input;
   const countries = checkRoster(rows, world);
@@ -133,7 +137,7 @@ export function readCountryStats(input: unknown, world: WorldState, start: strin
     const expected = baseline(country, date);
     const keys = Object.keys(expected) as (keyof typeof expected)[];
     if (keys.some(key => row[key] !== expected[key])) throw new Error('Invalid statistic baseline for ' + country.id);
-    validateValues(row);
+    validateValues(row, mode);
     const result: CountryStats = {
       ...expected, populationMilli: row.populationMilli, economyMilli: row.economyMilli, militaryMilli: row.militaryMilli,
       populationCarry: row.populationCarry, economyCarry: row.economyCarry, militaryCarry: row.militaryCarry,

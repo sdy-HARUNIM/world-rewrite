@@ -1,5 +1,6 @@
 import type { DrawCounts } from '../simulation/ai/decision';
 import type { CountryMind } from '../simulation/ai/weekly';
+import type { WarMetrics, WarState } from '../simulation/war/types';
 import { PlaybackStatistics } from '../time/statistics';
 import type { LoadTiming } from './loadWorld';
 import type { Selection } from './selection';
@@ -50,6 +51,10 @@ function statistics(samples: number[]) {
   };
 }
 
+function emptyWarTotals() {
+  return { reviews: 0, attempts: 0, proposals: 0, accepted: 0, rejected: 0, battles: 0, captures: 0, recaptures: 0, draws: 0 };
+}
+
 export class MapDiagnostics {
   readonly playback = new PlaybackStatistics();
   started: string | null = null;
@@ -59,6 +64,9 @@ export class MapDiagnostics {
   private frames: number[] = [];
   private selections: number[] = [];
   private weeks: { aiMs: number; tickMs: number; monthly: boolean }[] = [];
+  private warTimes: { warMs: number; tickMs: number; battleMs: number | null; combined: boolean }[] = [];
+  private warTotals = emptyWarTotals();
+  private latestWar?: WarState;
   private latestWeek?: ReturnType<typeof weekSummary>;
   private multiple = 0;
   private draws = 0;
@@ -81,6 +89,9 @@ export class MapDiagnostics {
   reset() {
     this.stop();
     this.playback.reset();
+    this.warTimes = [];
+    this.warTotals = emptyWarTotals();
+    this.latestWar = undefined;
     this.weeks = [];
     this.latestWeek = undefined;
     this.multiple = this.draws = 0;
@@ -106,6 +117,41 @@ export class MapDiagnostics {
       total: statistics(this.weeks.map(w => w.tickMs))!,
       combined: statistics(this.weeks.filter(w => w.monthly).map(w => w.tickMs)),
       limited: this.weeks.length === WEEK_LIMIT,
+    };
+  }
+
+  recordWar(war: WarState, sample: WarMetrics, tickMs: number, monthlyWeek: boolean) {
+    if (!this.active) return;
+    this.latestWar = war;
+    const totals = this.warTotals;
+    totals.reviews += sample.reviews;
+    totals.attempts += sample.attempts;
+    totals.proposals += sample.proposals;
+    totals.accepted += sample.accepted;
+    totals.rejected += sample.rejected;
+    totals.battles += sample.battles;
+    totals.captures += sample.captures;
+    totals.recaptures += sample.recaptures;
+    totals.draws += sample.draws;
+    if (this.warTimes.length < FRAME_LIMIT) {
+      this.warTimes.push({ warMs: sample.warMs, tickMs, battleMs: sample.battles ? sample.battleMs : null,
+        combined: monthlyWeek && sample.battles > 0 });
+    }
+  }
+
+  warSnapshot() {
+    const war = this.latestWar;
+    if (!war) return null;
+    const wars = war.mode === 'enabled' ? war.wars : [];
+    const active = wars.filter(w => w.status === 'active').length;
+    return {
+      mode: war.mode, reason: war.mode === 'disabled' ? war.reason : null,
+      active, awaitingPeace: wars.length - active, ...this.warTotals,
+      war: statistics(this.warTimes.map(t => t.warMs))!,
+      total: statistics(this.warTimes.map(t => t.tickMs))!,
+      battle: statistics(this.warTimes.flatMap(t => t.battleMs === null ? [] : [t.battleMs])),
+      combined: statistics(this.warTimes.filter(t => t.combined).map(t => t.tickMs)),
+      limited: this.warTimes.length === FRAME_LIMIT,
     };
   }
 

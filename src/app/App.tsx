@@ -10,6 +10,7 @@ import { AIContext, TickContext } from '../ui/CountryAI';
 import { StatsContext } from '../ui/CountryStats';
 import { MapPanel } from '../ui/MapPanel';
 import { TimeControls } from '../ui/TimeControls';
+import { WarContext } from './WarContext';
 
 const Atlas = memo(MapPanel);
 
@@ -18,7 +19,7 @@ export function App() {
     ? new MapDiagnostics() : undefined);
   const [controller] = useState(() => new Playback(createSimulation(42), diagnostics));
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot, controller.snapshot);
-  const { ai, startDate, tickCount } = state.simulation;
+  const { ai, startDate, tickCount, war } = state.simulation;
   const lastTick = useMemo(() => elapsedDays(startDate, lastDate), [startDate]);
   const next = nextEvaluationTick(tickCount, ai.aiStartTick);
   const aiView = useMemo(() => ({
@@ -30,10 +31,16 @@ export function App() {
         <ProjectIntro version={version} />
         <TimeControls controller={controller} state={state} diagnostics={!!diagnostics} />
       </header>
+      {war.mode === 'disabled' && <p className="war-disabled" role="status">
+        전쟁 비활성 · 이 세계의 국가·영토 식별 정보가 공식 접근성 데이터와 일치하지 않습니다.
+        시간 진행, 국가 성장과 AI 판단은 계속됩니다.
+      </p>}
       <StatsContext value={state.simulation.countryStats}>
         <AIContext value={aiView}>
           <TickContext value={tickCount}>
-            <Atlas world={state.simulation.world} diagnostics={diagnostics} />
+            <WarContext value={war}>
+              <Atlas world={state.simulation.world} diagnostics={diagnostics} />
+            </WarContext>
           </TickContext>
         </AIContext>
       </StatsContext>

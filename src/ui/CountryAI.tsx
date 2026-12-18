@@ -56,6 +56,6 @@ export function CountryAIDetails({ country }: { country: Country }) {
         <div><dt>발전 선호</dt><dd>{profile.developmentPreference} / 100</dd></div>
       </dl>
     </details>
-    <p className="note">행동 의도는 계획입니다. 능력치나 영토를 바꾸거나 전쟁을 일으키지 않습니다.</p>
+    <p className="note">행동 의도는 계획입니다. 의도만으로는 능력치나 영토를 바꾸거나 전쟁을 일으키지 않습니다.</p>
   </section>;
 }

@@ -6,8 +6,17 @@ import { createMind, validateMind, type CountryMind } from './ai/weekly';
 import { elapsedDays } from './calendar';
 import { createRandom, readRandom, type RandomState } from './random';
 import { createCountryStats, readCountryStats, type CountryStats } from './stats';
+import { approvedCountries, createWar } from './war/access';
+import type { WarState } from './war/types';
+import { readWar } from './war/validation';
 
 const versions = {
+  simulationSchemaVersion: 4,
+  engineVersion: 'engine-v4',
+  rulesetVersion: 'ruleset-v4',
+} as const;
+
+const v3 = {
   simulationSchemaVersion: 3,
   engineVersion: 'engine-v3',
   rulesetVersion: 'ruleset-v3',
@@ -35,6 +44,7 @@ export interface SimulationState extends Readonly<typeof versions> {
   readonly world: WorldState;
   readonly countryStats: readonly CountryStats[];
   readonly ai: AIState;
+  readonly war: WarState;
   readonly startDate: string;
   readonly currentDate: string;
   readonly tickCount: number;
@@ -77,7 +87,7 @@ export function validateClock(startDate: string, currentDate: string, tickCount:
   }
 }
 
-// Freeze only the independent, decoded world at the boundary. All ticks share it.
+// Freeze only the independent, decoded world at the boundary. Captures replace only the affected territories.
 function freezeWorld<T>(value: T): T {
   if (value && typeof value === 'object') {
     for (const child of Object.values(value)) freezeWorld(child);
@@ -93,24 +103,31 @@ export function createSimulation(seed: number, options: InitialOptions = {}): Si
   if (world !== undefined && options.startDate === undefined) throw new Error('Existing world requires a start date');
   validateClock(startDate, startDate, 0);
   const rng = createRandom(seed);
-  const decoded = freezeWorld(world === undefined ? createInitialWorld() : readWorldState(world));
+  const decoded = world === undefined ? createInitialWorld() : readWorldState(world);
+  if (world === undefined) {
+    for (const country of decoded.countries) {
+      if (approvedCountries.has(country.id)) country.participation = 'eligible';
+    }
+  }
+  freezeWorld(decoded);
   return {
     ...versions, startDate, currentDate: startDate, tickCount: 0, rng,
     world: decoded, countryStats: createCountryStats(decoded, startDate),
-    ai: createAI(decoded, seed, 0),
+    ai: createAI(decoded, seed, 0), war: createWar(decoded, 0),
   };
 }
 
 const v1Fields = [...Object.keys(v1), 'world', 'startDate', 'currentDate', 'tickCount', 'rng'];
 const v2Fields = [...v1Fields, 'countryStats'];
 const v3Fields = [...v2Fields, 'ai'];
+const v4Fields = [...v3Fields, 'war'];
 
 function readSimulation(value: unknown, allowLegacy = false): SimulationState {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid simulation');
   const input = value as Record<string, unknown>;
-  const source = allowLegacy && input.simulationSchemaVersion === v1.simulationSchemaVersion ? v1 :
-    allowLegacy && input.simulationSchemaVersion === v2.simulationSchemaVersion ? v2 : versions;
-  const fields = source === v1 ? v1Fields : source === v2 ? v2Fields : v3Fields;
+  const version = allowLegacy ? input.simulationSchemaVersion : 4;
+  const [source, fields] = version === 1 ? [v1, v1Fields] :
+    version === 2 ? [v2, v2Fields] : version === 3 ? [v3, v3Fields] : [versions, v4Fields];
   if (!hasFields(input, fields)) throw new Error('Invalid simulation fields');
   for (const [key, version] of Object.entries(source)) {
     if (input[key] !== version) throw new Error('Unsupported ' + key);
@@ -122,12 +139,17 @@ function readSimulation(value: unknown, allowLegacy = false): SimulationState {
   validateClock(startDate, currentDate, tickCount);
   const rng = readRandom(input.rng);
   const world = readWorldState(input.world);
+  const mode = source === versions ? (input.war as WarState | null)?.mode : 'legacy';
+  if (source === versions && mode !== 'enabled' && mode !== 'disabled') throw new Error('Invalid war mode');
   const countryStats = source === v1
     ? createCountryStats(world, currentDate)
-    : readCountryStats(input.countryStats, world, startDate, currentDate);
+    : readCountryStats(input.countryStats, world, startDate, currentDate, mode);
   // Legacy worlds start evaluating on the next weekly boundary, never retroactively.
-  const ai = source === versions ? readAI(input.ai, world, tickCount) : createAI(world, rng.initialSeed, tickCount);
-  return { ...versions, startDate, currentDate, tickCount, rng, world, countryStats, ai };
+  const ai = source === v3 || source === versions ? readAI(input.ai, world, tickCount) : createAI(world, rng.initialSeed, tickCount);
+  const war = source === versions
+    ? readWar(input.war, world, countryStats, startDate, tickCount)
+    : createWar(world, tickCount);
+  return { ...versions, startDate, currentDate, tickCount, rng, world, countryStats, ai, war };
 }
 
 export function serializeSimulation(state: SimulationState): string {

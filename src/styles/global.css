@@ -60,10 +60,13 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .flag, .flag-missing { display: block; width: 4.6rem; height: 3.2rem; object-fit: contain; object-position: left center; }
 .country-overview small { color: #bfceca; }
 .country-overview i { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; }
-.country-stats h3, .country-ai h3, .territory-details h3 { font-size: 1rem; padding: .65rem 0 .25rem; }
-.country-stats dl > div, .country-ai dl > div, .territory-details dl > div { display: grid; grid-template-columns: 6.8rem 1fr; border-bottom: 1px solid #344448; padding: .38rem 0; font-size: .84rem; }
+.details-scroll h3 { font-size: 1rem; padding: .65rem 0 .25rem; }
+.details-scroll dl > div { display: grid; grid-template-columns: 6.8rem 1fr; border-bottom: 1px solid #344448; padding: .38rem 0; font-size: .84rem; }
 .country-ai summary { cursor: pointer; padding: .75rem 0; font-size: .88rem; color: #b9dfd7; }
-.country-stats dd, .country-ai dd { text-align: right; font-variant-numeric: tabular-nums; }
+.country-stats dd, .country-ai dd, .country-war dd { text-align: right; font-variant-numeric: tabular-nums; }
+.war-disabled { color: #ffdf86; font-size: .82rem; padding: 0 .35rem .5rem; }
+.country-war[data-status="active"] dl > div:first-child dd { color: #ffbc96; }
+.country-war[data-status="awaitingPeace"] dl > div:first-child dd { color: #ffdf86; }
 .country-stats a { color: #b9dfd7; }
 dt { color: #b4c6c3; }
 dd, .note { overflow-wrap: anywhere; }

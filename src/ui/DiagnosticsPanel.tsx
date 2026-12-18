@@ -27,22 +27,38 @@ function playbackLines(diagnostics: MapDiagnostics) {
   });
 }
 
+function duration(stats: { median: number; p95: number; max: number; count: number } | null) {
+  return stats
+    ? `중앙값 ${ms(stats.median)} / P95 ${ms(stats.p95)} / 최대 ${ms(stats.max)} / ${stats.count}회`
+    : '미측정';
+}
+
 function weeklyLines(diagnostics: MapDiagnostics) {
   const week = diagnostics.weeklySnapshot();
   if (!week) return [];
   const { goals, intents, choices, ai, total, combined } = week;
-  const duration = (stats: typeof total | null) => stats
-    ? `중앙값 ${ms(stats.median)} / P95 ${ms(stats.p95)} / 최대 ${ms(stats.max)} / ${stats.count}회`
-    : '미측정';
   return [
     `주간 AI · ${week.tick}틱 평가 ${week.evaluated}개국 / 제외 ${week.excluded}개국`,
     `목표 · 생존 ${goals.survival} / 발전 ${goals.development} / 방어 ${goals.defense} / 확장 ${goals.expansion}`,
     `활성 의도 · 발전 ${intents.develop} / 방어 준비 ${intents.prepareDefense} / 안정화 ${intents.stabilize} / 확장 탐색 ${intents.exploreExpansion}`,
     `신규 선택 · 현상 유지 ${choices.hold} / 발전 ${choices.develop} / 방어 준비 ${choices.prepareDefense} / 안정화 ${choices.stabilize} / 확장 탐색 ${choices.exploreExpansion}`,
     `기존 의도 유지 ${week.retained}개국 / 신규 선택 보류 ${week.waiting}개국`,
-    `측정 누계 · 복수 후보 추첨 ${week.multiple}회 / 전역 난수 소비 ${week.draws}회`,
+    `AI 측정 누계 · 복수 후보 추첨 ${week.multiple}회 / 전역 난수 소비 ${week.draws}회`,
     'AI 처리 ' + duration(ai), '주간 전체 틱 ' + duration(total), '월별 성장 동시 틱 ' + duration(combined),
     ...(week.limited ? ['주간 처리시간 표본 한도 도달, 이후에는 국가 수와 추첨·난수 누계만 갱신'] : []),
+  ];
+}
+
+function warLines(diagnostics: MapDiagnostics) {
+  const s = diagnostics.warSnapshot();
+  if (!s) return [];
+  return [
+    `전쟁 모드 ${s.mode}${s.reason ? ' · ' + s.reason : ''} / 진행 중 ${s.active} / 평화 처리 대기 ${s.awaitingPeace}`,
+    `신규 전쟁 검토 ${s.reviews}회 / 추첨 ${s.attempts}회 / 제안 ${s.proposals}건 / 채택 ${s.accepted}건 / 탈락 ${s.rejected}건`,
+    `전투 ${s.battles}회 / 점령 ${s.captures}회 / 재탈환 ${s.recaptures}회 / 전쟁 난수 소비 ${s.draws}회`,
+    '전쟁 처리 ' + duration(s.war), '전투 처리 ' + duration(s.battle),
+    '전체 틱 ' + duration(s.total), '월 성장·AI·전투 동시 틱 ' + duration(s.combined),
+    ...(s.limited ? [`처음 ${FRAME_LIMIT}틱의 처리시간만 집계하며 이후에는 건수만 갱신합니다.`] : []),
   ];
 }
 
@@ -61,6 +77,7 @@ function report(diagnostics: MapDiagnostics, firstDisplayMs: number | null) {
       `중앙값 ${ms(selection.median)} / P95 ${ms(selection.p95)} / 최대 ${ms(selection.max)} / ${selection.count}개`}`,
     ...playbackLines(diagnostics),
     ...weeklyLines(diagnostics),
+    ...warLines(diagnostics),
     `최초 로딩 ${loadLine(diagnostics.initialLoad)}`,
     `최근 재시도 ${retry ? `#${retry.attempt} ${loadLine(retry)}` : '미측정'}`,
     `탐색 시작~지도 DOM 반영 후 첫 프레임 ${ms(firstDisplayMs)}`,
