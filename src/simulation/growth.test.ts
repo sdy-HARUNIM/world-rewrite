@@ -1,3 +1,4 @@
+import { createInitialWorld } from '../world/state';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
@@ -26,7 +27,7 @@ function exact(s: CountryStats, key: 'population' | 'economy' | 'military') {
 }
 
 describe('monthly statistics with synthetic inputs', () => {
-  const initial = createSimulation(42);
+  const initial = createSimulation(42, { world: createInitialWorld(), startDate: '2026-12-06' });
   const january = createSimulation(42, { startDate: '2027-01-01' });
   function month(patch: Partial<CountryStats>) {
     return advanceTicks(replaceFirst(january, patch), 31).state.countryStats[0]!;

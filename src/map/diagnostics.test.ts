@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WarState } from '../simulation/war/types';
 import { diagnosticsEnabled, FRAME_LIMIT, WEEK_LIMIT, MapDiagnostics } from './diagnostics';
 import { countryOnly, emptySelection } from './selection';
 
@@ -163,4 +164,44 @@ it('summarizes measured weeks separately from combined monthly ticks and bounds 
   });
   d.reset();
   expect(d.weeklySnapshot()).toBeNull();
+});
+
+it('WAR-54 · separates war, battle and combined timing, bounds samples and keeps counting after the cap', () => {
+  const d = new MapDiagnostics();
+  const war: WarState = {
+    version: 'war-v1', mode: 'disabled', reason: 'incompatible_world_identity', controlBaseline: [], warStartTick: 0,
+  };
+  const idle = {
+    reviews: 0, attempts: 0, proposals: 0, accepted: 0, rejected: 0,
+    battles: 0, captures: 0, recaptures: 0, draws: 0, warMs: 0, battleMs: 0,
+  };
+  expect(d.warSnapshot()).toBeNull();
+  d.start();
+  d.recordWar(war, idle, 1, true);
+  expect(d.warSnapshot()).toMatchObject({
+    mode: 'disabled', reason: 'incompatible_world_identity', active: 0, awaitingPeace: 0, draws: 0,
+    total: { count: 1 }, battle: null, combined: null,
+  });
+  const running: WarState = {
+    version: 'war-v1', mode: 'enabled', controlBaseline: [], warStartTick: 0, wars: [], nextWarId: 1,
+    accessDataVersion: 'dev010-access-2026-12-15-r1', accessDataSha256: '',
+  };
+  const sample = { ...idle, attempts: 3, proposals: 2, accepted: 1, rejected: 1, battles: 2, draws: 5,
+    captures: 1, recaptures: 1, warMs: 4, battleMs: 3 };
+  d.start();
+  d.recordWar(running, idle, 1, true);
+  d.recordWar(running, sample, 5, false);
+  d.recordWar(running, sample, 7, true);
+  expect(d.warSnapshot()).toMatchObject({
+    mode: 'enabled', reason: null, proposals: 4, attempts: 6, accepted: 2, rejected: 2, draws: 10,
+    battles: 4, captures: 2, recaptures: 2, war: { count: 3, p95: 4 }, total: { count: 3, median: 5, max: 7 },
+    battle: { count: 2, median: 3 }, combined: { count: 1, max: 7 },
+  });
+  for (let i = 3; i < FRAME_LIMIT; i++) d.recordWar(running, idle, 1, false);
+  d.recordWar(running, sample, 100, true);
+  d.stop();
+  d.recordWar(running, sample, 100, true);
+  expect(d.warSnapshot()).toMatchObject({ total: { count: FRAME_LIMIT, max: 7 }, limited: true, draws: 15 });
+  d.reset();
+  expect(d.warSnapshot()).toBeNull();
 });

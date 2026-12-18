@@ -147,13 +147,20 @@ export class Playback {
     for (let i = 0; i < MAX_TICKS && this.pending + ROUNDING_TOLERANCE_MS >= DAY_MS; i++) {
       if (i > 0 && performance.now() - started >= BUDGET_MS) break;
       try {
-        const timed = sample && (simulation.tickCount + 1) % 7 === 0;
-        const tickStart = timed ? nowMs() : 0;
-        const result = advanceTick(simulation, timed ? nowMs : undefined);
+        const tickStart = sample ? nowMs() : 0;
+        const result = advanceTick(simulation, sample ? nowMs : undefined);
         simulation = result.state;
-        if (result.weekly) {
-          this.diagnostics?.recordWeek(simulation.ai.records, simulation.tickCount, result.weekly,
-            result.weekly.aiMs, nowMs() - tickStart, result.cycles.monthly);
+        if (sample && this.diagnostics) {
+          // Stop the clock before collecting either summary. Battles also occur on non-weekly days.
+          const tickMs = nowMs() - tickStart;
+          if (result.weekly) {
+            this.diagnostics.recordWeek(simulation.ai.records, simulation.tickCount, result.weekly,
+              result.weekly.aiMs, tickMs, result.cycles.monthly);
+          }
+          if (result.warMetrics) {
+            this.diagnostics.recordWar(simulation.war, result.warMetrics, tickMs,
+              result.cycles.monthly && result.cycles.weekly);
+          }
         }
       } catch {
         reason = 'error';

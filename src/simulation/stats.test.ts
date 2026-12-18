@@ -144,7 +144,7 @@ describe('S27–30 / AI-32 · v1 migration and statistics compatibility', () => 
   const first = fixture('2026-12-06', '6ccb11a8d46a3c6f9d086841d32388e98cb2a6cd28898b4c64260a731761b95c');
   const leap = fixture('2028-02-29', 'fec34dccea2082c346b344995277acc30e010eebcfe1d0023adf043bc2fd7a1f');
 
-  it('keeps saved names in world v1 and simulation v3 while new worlds use the corrected names', () => {
+  it('keeps saved names in world v1 and simulation v4 while new worlds use the corrected names', () => {
     const saved = JSON.parse(first).world;
     const world = restoreWorld(JSON.stringify(saved));
     expect(world).toEqual(saved);
@@ -162,7 +162,7 @@ describe('S27–30 / AI-32 · v1 migration and statistics compatibility', () => 
 
   it('migrates both actual saves without replaying past months or consuming random numbers', () => {
     // The frozen DEV-007 save predates the five Korean display name corrections.
-    const expected = createSimulation(42);
+    const expected = createSimulation(42, { world: createInitialWorld(), startDate: '2026-12-06' });
     const world = structuredClone(expected.world);
     const oldNames = new Map([
       ['c-9', '오스트레일리아'], ['c-48', '도미니카'], ['c-61', '미크로네시아'],
@@ -175,8 +175,9 @@ describe('S27–30 / AI-32 · v1 migration and statistics compatibility', () => 
     playback.setSpeed(5);
     playback.restore(leap);
     const { simulation: state, playing, speed } = playback.snapshot();
+    expect(state.war).toMatchObject({ mode: 'enabled', warStartTick: 450, nextWarId: 1, wars: [] });
     expect([playing, speed]).toEqual([false, 1]);
-    expect(state).toMatchObject({ simulationSchemaVersion: 3, engineVersion: 'engine-v3', rulesetVersion: 'ruleset-v3',
+    expect(state).toMatchObject({ simulationSchemaVersion: 4, engineVersion: 'engine-v4', rulesetVersion: 'ruleset-v4',
       startDate: '2026-12-06', currentDate: '2028-02-29', tickCount: 450, rng: old.rng, world: old.world });
     expect(state.countryStats).toEqual(createSimulation(42, { startDate: old.currentDate }).countryStats);
     expect(state.ai).toEqual({

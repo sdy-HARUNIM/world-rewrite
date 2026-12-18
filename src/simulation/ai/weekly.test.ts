@@ -1,9 +1,10 @@
+import { createInitialWorld } from '../../world/state';
 import { expect, it } from 'vitest';
 import { nextRandom } from '../random';
 import { createSimulation } from '../state';
 import { createMind, nextEvaluationTick, planWeek, validateMind, type CountryMind } from './weekly';
 
-const { world, countryStats, rng } = createSimulation(42);
+const { world, countryStats, rng } = createSimulation(42, { world: createInitialWorld(), startDate: '2026-12-06' });
 const previous = world.countries.map(({ id }) => createMind(id, 42, 0));
 
 it('initializes all waiting periods at the actual AI start tick', () => {

@@ -1,6 +1,6 @@
 import type { CountryId, WorldState } from '../../world/schema';
 import { readRandom, type RandomState } from '../random';
-import { validateValues, type CountryStats } from '../stats';
+import { validateValues, type StatsMode, type CountryStats } from '../stats';
 import { buildSituations, canEvaluate, createProfile, type Profile } from './analysis';
 import {
   actionReason, actions, candidateWindow, chooseGoal, goals, holdScore, minimumActionScore, type Action, type Goal,
@@ -132,13 +132,13 @@ function validateState(row: CountryMind, start: number, tick: number, eligible: 
 // Stage choices against one post-growth snapshot. A retained intent is not a
 // fresh choice. Only the random stream passes from one country to the next.
 export function planWeek(world: WorldState, stats: readonly CountryStats[], previous: readonly CountryMind[],
-  tick: number, rng: RandomState, measure = false, aiStartTick = 0) {
+  tick: number, rng: RandomState, measure = false, aiStartTick = 0, mode: StatsMode = 'legacy') {
   if (!Number.isSafeInteger(aiStartTick) || aiStartTick < 0 ||
       !Number.isSafeInteger(tick) || tick <= aiStartTick || tick % 7 !== 0) {
     throw new RangeError('Invalid weekly tick');
   }
   readRandom(rng);
-  for (const row of stats) validateValues(row);
+  for (const row of stats) validateValues(row, mode);
   const situations = buildSituations(world, stats);
   const byId = new Map(previous.map(mind => [mind.countryId, mind]));
   if (byId.size !== previous.length || byId.size !== world.countries.length) throw new Error('Invalid AI roster');

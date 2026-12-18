@@ -2,6 +2,7 @@ import type { Country, CountryId, Territory, WorldState } from '../world/schema'
 import { displayedCountry, type Selection } from '../map/selection';
 import { CountryAIDetails } from './CountryAI';
 import { CountryStatsDetails } from './CountryStats';
+import { CountryWarDetails } from './CountryWar';
 import { FlagImage, flagAsset } from './FlagImage';
 
 export type PanelMode = 'open' | 'collapsed' | 'closed';
@@ -14,8 +15,8 @@ function TerritoryDetails({ t, countries }: { t: Territory; countries: Country[]
   const missing = t.protection ? '국가 미설정 · 조약 적용' : '단일 국가 미확정';
   const rel = t.constitution;
   const rows = [
-    ['영토 유형', t.territoryType], ['소유국', name(t.ownerId) ?? missing],
-    ['지배국', name(t.controllerId) ?? missing], ['전체 구획 주장국', t.claimantIds.map(name).join(', ') || '기록 없음'],
+    ['영토 유형', t.territoryType], ['법적 소유국', name(t.ownerId) ?? missing],
+    ['실질 지배국', name(t.controllerId) ?? missing], ['전체 구획 주장국', t.claimantIds.map(name).join(', ') || '기록 없음'],
     ['지도 표시 국가', name(displayedCountry(t)) ?? '중립 표시'],
     ['표시 기준', { owner: '현재 소유국', representative: '표시용 대표 국가', neutral: '중립색' }[t.displayPolicy]],
     ['소유권 상태', status[t.ownershipStatus]], ['지배권 상태', status[t.controlStatus]],
@@ -43,6 +44,7 @@ export function SelectionPanel({ world, selection, mode, setMode, clear }: Props
         {flagAsset(country) === 'fp-af' && <small>국기는 UN 대표용 도안입니다.</small>}</section>}
       {country && <CountryStatsDetails id={country.id} />}
       {country && <CountryAIDetails country={country} />}
+      {country && <CountryWarDetails country={country} world={world} />}
       {territory && <TerritoryDetails t={territory} countries={world.countries} />}
       <button type="button" className="clear-selection" onClick={clear}>선택 해제</button>
     </div>}

@@ -9,6 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--url", default="http://127.0.0.1:3000/world-rewrite/")
+parser.add_argument("--war-dev-url", help="Optional local Vite development URL for synthetic saves")
 parser.add_argument("--chromium", default="chromium")
 parser.add_argument("--screenshots", type=Path)
 args = parser.parse_args()
@@ -171,17 +172,208 @@ def check_month(page, speed):
     button(page, "선택 해제").click()
 
 
+def war_page(browser, width=390, height=844):
+    page = browser.new_page(viewport={"width": width, "height": height}, has_touch=True)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+    page.on("requestfailed", lambda request: errors.append(request.url))
+    page.on("response", lambda response: errors.append(response.url) if response.status >= 400 else None)
+    return page, errors
+
+
+def check_war(browser):
+    # Unmodified production build. Seed 42, w-1, first battle on day 42, capture on day 112.
+    page, errors = war_page(browser)
+    page.goto(args.url)
+    layout(page)
+    expect(page.locator(".map-occupations")).to_have_count(0)
+    tap(page, 17, -22)
+    panel = page.locator('.country-war[data-country="c-127"]')
+    expect(panel).to_have_attribute("data-status", "none")
+    expect(panel).to_contain_text("참전 중인 전쟁 없음")
+    expect(panel).to_contain_text("허용")
+    expect(page.locator(".territory-details h3")).to_have_text("Namibia")
+    page.mouse.move(*location(page, 17, -22))
+    page.mouse.wheel(0, -800)
+    expect(page.locator("output")).not_to_have_text("1×")
+    camera = page.locator(".camera-layer")
+    transform = camera.get_attribute("transform")
+    land = page.locator('[data-unit="ne-1159321085"]').element_handle()
+    expect(page.locator(".territory-details dd").nth(2)).to_have_text("나미비아")
+    expect(page.locator(".flag")).to_have_attribute("src", "/world-rewrite/flags/fp-na.svg")
+    panel.evaluate("e => e.scrollIntoView({block:'start'})")
+    scroll = page.locator(".details-scroll").element_handle()
+    button(page, "10×").click()
+    button(page, "재생").click()
+    expect(panel).to_have_attribute("data-status", "active", timeout=10000)
+    button(page, "일시정지").click()
+    expect(panel).to_have_attribute("data-war", "w-1")
+    expect(panel).to_contain_text("앙골라")
+    expect(panel).to_contain_text("2027-01-10")
+    expect(panel).to_contain_text("0전 · 0승 0패")
+    assert check_stats(page, "NAM") == ["3,035,509명", "13,671.904점", "272.834점"]
+    button(page, "재생").click()
+    expect(panel).to_contain_text("25 / 100")
+    button(page, "일시정지").click()
+    expect(panel).to_contain_text("1전 · 0승 1패")
+    expect(page.locator(".country-stats dd")).to_have_text(
+        ["3,035,509명", "13,658.232점", "264.649점", "68 / 100", "4 / 100"])
+    expect(page.locator(".map-occupations")).to_have_count(0)
+    screenshot(page, "war-first-battle")
+    button(page, "재생").click()
+    expect(panel).to_have_attribute("data-status", "awaitingPeace", timeout=16000)
+    button(page, "일시정지").click()
+    expect(panel).to_contain_text("평화 처리 대기")
+    expect(panel).to_contain_text("11전 · 1승 10패")
+    expect(panel).to_contain_text("자국 내 거점 상실")
+    expect(panel).to_contain_text("Namibia · 앙골라 점령")
+    expect(camera).to_have_attribute("transform", transform)
+    assert scroll.evaluate("e => e === document.querySelector('.details-scroll')")
+    assert land.evaluate("""p => p === document.querySelector('[data-unit="ne-1159321085"]') &&
+        p.getAttribute('fill') === '#bda1bc' &&
+        p.getAttribute('d') === document.querySelector('[data-highlight="territory"]').getAttribute('d')""")
+    overlay = page.locator('[data-occupation="t-174"]')
+    expect(overlay).to_have_attribute("data-controller", "c-2")
+    expect(overlay).to_have_css("pointer-events", "none")
+    assert overlay.evaluate("""p => p.getAttribute('d') === document.querySelector('[data-unit="ne-1159321085"]').getAttribute('d')
+        && document.getElementById(p.getAttribute('fill').slice(5,-1)).querySelector('rect').getAttribute('fill') === '#c2a979'""")
+    button(page, "닫기").click()
+    tap(page, 17, -22)
+    expect(page.locator(".details-bar h2")).to_have_text("나미비아")
+    expect(page.locator(".territory-details dd").nth(1)).to_have_text("나미비아")
+    expect(page.locator(".territory-details dd").nth(2)).to_have_text("앙골라")
+    for width, height in [(320, 568), (390, 844), (430, 932), (844, 390), (1280, 800)]:
+        page.set_viewport_size({"width": width, "height": height})
+        layout(page)
+        panel.evaluate("e => e.scrollIntoView({block:'start'})")
+        assert panel.evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+        expect(panel.locator("dd").first).to_be_in_viewport()
+        if width in (390, 844):
+            screenshot(page, f"war-awaiting-{width}")
+    search(page, "앙골라")
+    expect(page.locator(".country-war")).to_contain_text("11전 · 10승 1패")
+    assert not errors, errors
+    print("Seed 42 production w-1 at 10×, declaration, first battle costs, selection, camera, "
+          "hatched t-174, ownership, control and peace wait in 5 viewports OK", flush=True)
+    page.close()
+
+
+def check_war_fixtures(browser):
+    # In a Vite development server only, expose the mounted Playback to Playwright.
+    # The normal build has neither this wrapper nor a test state loader.
+    page, errors = war_page(browser, 1280, 800)
+    page.route("**/src/time/playback.ts", lambda route: route.fulfill(
+        content_type="text/javascript", body="""
+        import { Playback as Real } from './playback.ts?original';
+        export class Playback extends Real {
+            constructor(...args) {
+                super(...args);
+                const subscribe = this.subscribe;
+                this.subscribe = notify => { window.testPlayback = this; return subscribe(notify); };
+            }
+        }
+        """))
+    page.goto(args.war_dev_url)
+    page.wait_for_function("document.querySelector('.world-map') || document.querySelector('vite-error-overlay')")
+    assert not errors, errors
+    layout(page)
+    page.evaluate("""async () => {
+        const {serializeSimulation, createSimulation} = await import('./src/simulation/state.ts');
+        const {createInitialWorld} = await import('./src/world/state.ts');
+        const {allocateCountryId} = await import('./src/world/ids.ts');
+        const world = createInitialWorld();
+        world.countries.push({...world.countries[0], id:allocateCountryId(world),sourceRef:null});
+        testPlayback.restore(serializeSimulation(createSimulation(42, {world,startDate:'2026-12-06'})));
+    }""")
+    expect(page.locator(".war-disabled")).to_contain_text("전쟁 비활성")
+    expect(page.locator(".map-occupations")).to_have_count(0)
+    search(page, "대한민국")
+    check_ai(page, "KOR")
+    check_stats(page, "KOR")
+    button(page, "10×").click()
+    button(page, "재생").click()
+    expect(page.locator(".clock time")).to_have_text(re.compile("2027-01-"), timeout=10000)
+    button(page, "일시정지").click()
+    expect(page.locator(".country-ai")).not_to_contain_text("아직 평가하지 않음")
+    screenshot(page, "war-disabled")
+    button(page, "선택 해제").click()
+    for scenario, speed, target, controller, lon, lat, name in [
+        ("loadScenario", 1, "t-1", "우즈베키스탄", 66, 34, "Afghanistan"),
+        ("recaptureScenario", 5, "t-21", "벨기에", 4.8, 51.1, "Flemish Region"),
+    ]:
+        tick = page.evaluate("""async scenario => {
+            const {serializeSimulation} = await import('./src/simulation/state.ts');
+            const fixtures = await import('./src/simulation/war/scenario.fixture.ts');
+            const state = fixtures[scenario]();
+            testPlayback.restore(serializeSimulation(state));
+            return state.tickCount;
+        }""", scenario)
+        expect(page.locator(".war-disabled")).to_have_count(0)
+        capture = scenario == "loadScenario"
+        overlay = page.locator('[data-occupation="' + target + '"]')
+        expect(overlay).to_have_count(0 if capture else 1)
+        page.mouse.move(*location(page, lon, lat))
+        page.mouse.wheel(0, -800)
+        expect(page.locator("output")).not_to_have_text("1×")
+        tap(page, lon, lat)
+        expect(page.locator(".territory-details h3")).to_have_text(name)
+        war = page.locator('[data-war="w-1"]')
+        expect(war).to_contain_text("75 / 100")
+        war.evaluate("e => e.scrollIntoView({block:'start'})")
+        camera = page.locator(".camera-layer")
+        transform = camera.get_attribute("transform")
+        selection = page.locator('[data-highlight="territory"]').get_attribute("d")
+        path = page.locator(".map-land path").first.element_handle()
+        screenshot(page, scenario + "-before")
+        button(page, f"{speed}×").click()
+        button(page, "재생").click()
+        page.wait_for_function("""tick => {
+            if(testPlayback.snapshot().simulation.tickCount === tick) return false;
+            testPlayback.pause();
+            return true;
+        }""", arg=tick)
+        detail = page.evaluate("""async () => {
+            const s = testPlayback.snapshot().simulation;
+            const {serializeSimulation} = await import('./src/simulation/state.ts');
+            const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(serializeSimulation(s)));
+            return {tick:s.tickCount, date:s.currentDate, drawsState:s.rng.state,
+                battles:s.war.wars.filter(w=>w.lastBattle?.tick===s.tickCount).map(w=>w.id),
+                sha256:Array.from(new Uint8Array(hash), x=>x.toString(16).padStart(2,'0')).join('')};
+        }""")
+        assert detail["tick"] == tick + 1 and "w-1" in detail["battles"], detail
+        if capture:
+            assert len(detail["battles"]) >= 2 and detail["date"] == "2027-08-01", detail
+            expect(war).to_contain_text("평화 처리 대기")
+        expect(overlay).to_have_count(1 if capture else 0)
+        expect(page.locator(".territory-details dd").nth(2)).to_have_text(controller)
+        expect(page.locator(".territory-details h3")).to_have_text(name)
+        expect(page.locator('[data-highlight="territory"]')).to_have_attribute("d", selection)
+        expect(camera).to_have_attribute("transform", transform)
+        assert path.evaluate("p => p === document.querySelector('.map-land path')")
+        screenshot(page, scenario + "-after")
+        print("Synthetic", scenario, json.dumps(detail), "camera, selection, path and overlay OK", flush=True)
+        button(page, "선택 해제").click()
+        button(page, "전체 보기").click()
+    assert not errors, errors
+    page.close()
+
+
 def check_retry(browser):
     world = json.loads((Path(__file__).resolve().parents[1] / "src/data/map/world.geojson").read_text())
     features = world["features"]
     replacement = features[1:] + [dict(features[0], id="ne-777",
                                          properties=dict(features[0]["properties"], NE_ID=777))]
+    # Prepare the large malformed inputs outside the response callback. Keep
+    # the transport work separate from the retry UI assertion.
+    missing = json.dumps(dict(world, features=features[1:]), separators=(",", ":"))
+    substituted = json.dumps(dict(world, features=replacement), separators=(",", ":"))
     issues = [
         ("network", lambda route: route.abort()),
         ("404", lambda route: route.fulfill(status=404)),
         ("JSON", lambda route: route.fulfill(body="{")),
-        ("missing", lambda route: route.fulfill(json=dict(world, features=features[1:]))),
-        ("substituted", lambda route: route.fulfill(json=dict(world, features=replacement))),
+        ("missing", lambda route: route.fulfill(content_type="application/json", body=missing)),
+        ("substituted", lambda route: route.fulfill(content_type="application/json", body=substituted)),
     ]
     for issue, reject in issues:
         page = browser.new_page()
@@ -320,6 +512,16 @@ def check_diagnostics(browser):
     copied = page.evaluate("navigator.clipboard.readText()")
     assert copied == result.input_value()
     check_ai_report(copied)
+    assert "전쟁 모드 enabled" in copied
+    proposals = re.search(r"신규 전쟁 검토 (\d+)회 / 추첨 (\d+)회 / 제안 (\d+)건 / 채택 (\d+)건 / 탈락 (\d+)건", copied)
+    actions = re.search(r"전투 (\d+)회 / 점령 (\d+)회 / 재탈환 (\d+)회 / 전쟁 난수 소비 (\d+)회", copied)
+    reviews, attempts, successes, accepted, rejected = map(int, proposals.groups())
+    battles, captures, recaptures, draws = map(int, actions.groups())
+    assert reviews >= attempts >= successes == accepted + rejected and accepted > 0
+    assert battles >= captures + recaptures > 0 and draws == battles + attempts
+    for label in ("전쟁 처리", "전투 처리", "전체 틱", "월 성장·AI·전투 동시 틱"):
+        assert re.search("^" + label + r" 중앙값 [0-9.]+ ms / P95 [0-9.]+ ms / 최대 [0-9.]+ ms / [1-9]\d*회", copied, re.M)
+    screenshot_report(page, result, "전쟁 모드", "diagnostics-war")
     screenshot(page, "diagnostics")
     screenshot_report(page, result, "주간 AI", "diagnostics-ai")
     screenshot_report(page, result, "AI 처리", "diagnostics-ai-timing")
@@ -563,6 +765,9 @@ with sync_playwright() as pw:
     expect(page.locator(".flag")).to_have_attribute("src", "/world-rewrite/flags/fp-kr.svg")
     page.wait_for_function("document.querySelector('.flag').naturalWidth > 0")
     page.close()
+    check_war(browser)
+    if args.war_dev_url:
+        check_war_fixtures(browser)
     retry_cases = check_retry(browser)
     report = check_diagnostics(browser)
     if args.screenshots:

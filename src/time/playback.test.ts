@@ -3,6 +3,7 @@ import { MapDiagnostics } from '../map/diagnostics';
 import * as engine from '../simulation/engine';
 import { nextRandom } from '../simulation/random';
 import { createSimulation, serializeSimulation } from '../simulation/state';
+import { loadScenario } from '../simulation/war/scenario.fixture';
 import { Playback } from './playback';
 
 const initial = createSimulation(42);
@@ -261,8 +262,13 @@ describe('playback statistics', () => {
     vi.mocked(performance.now).mockImplementation(() => time += 0.25);
     diagnostics.start();
     begin(10);
+    const weekDurations: number[] = [];
     for (let tick = 1; tick <= 21; tick++) {
+      const before = time;
       frame(tick * 100);
+      // Exclude the frame budget timestamp and the start timestamp, but include
+      // all clock calls made by the engine, including war timing.
+      if (tick % 7 === 0) weekDurations.push(time - before - 0.5);
       if (tick === 6) expect(diagnostics.weeklySnapshot()).toBeNull();
       if (tick === 14) expect(diagnostics.weeklySnapshot()).toMatchObject({
         evaluated: 202, excluded: 0, retained: 202, waiting: 0, choices: { hold: 0 }, draws: 0,
@@ -270,8 +276,9 @@ describe('playback statistics', () => {
     }
     const summary = diagnostics.weeklySnapshot()!;
     expect(summary).toMatchObject({
-      tick: 21, ai: { count: 3, median: 0.25 }, total: { count: 3, median: 0.75 },
-      combined: { count: 1, max: 0.75 }, retained: 0, waiting: 0,
+      tick: 21, ai: { count: 3, median: 0.25 },
+      total: { count: 3, median: [...weekDurations].sort((a, b) => a - b)[1] },
+      combined: { count: 1, max: weekDurations[2] }, retained: 0, waiting: 0,
     });
     expect(summary.draws).toBeGreaterThan(0);
     expect(summary.multiple).toBe(summary.draws);
@@ -280,6 +287,34 @@ describe('playback statistics', () => {
     expect(saved).toBe(serializeSimulation(engine.advanceTicks(start, 21).state));
     clock.restore(saved);
     expect(clock.snapshot()).toEqual({ playing: false, reason: null, speed: 1, simulation: JSON.parse(saved) });
+  });
+
+  it.each([1, 5, 10] as const)('WAR-49/54/72 · replays a combined capture at %i× with and without diagnostics', speed => {
+    const start = loadScenario();
+    const expected = engine.advanceTick(start);
+    expect(expected.cycles).toEqual({ daily: true, weekly: true, monthly: true });
+    const saved = serializeSimulation(start);
+    for (const measuring of [false, true]) {
+      clock.restore(saved);
+      if (measuring) diagnostics.start();
+      begin(speed);
+      for (let frameIndex = 1; frameIndex <= 10 / speed; frameIndex++) frame(frameIndex * 100);
+      expect(clock.snapshot().simulation).toEqual(expected.state);
+      const sample = diagnostics.warSnapshot();
+      if (!measuring) {
+        expect(sample).toBeNull();
+        continue;
+      }
+      expect(sample).toMatchObject({
+        mode: 'enabled', reason: null, battle: { count: 1 }, combined: { count: 1 }, total: { count: 1 },
+      });
+      expect(sample!.battles).toBeGreaterThanOrEqual(2);
+      expect(sample!.captures).toBeGreaterThan(0);
+      expect(sample!.reviews).toBeGreaterThan(0);
+      expect(sample!.draws).toBe(sample!.battles + sample!.attempts);
+      expect(diagnostics.weeklySnapshot()).toMatchObject({ evaluated: 202, combined: { count: 1 } });
+      expect(serializeSimulation(clock.snapshot().simulation)).toBe(serializeSimulation(expected.state));
+    }
   });
 
   it('includes raw intervals, backlog reset and the full abnormal gap exactly once', () => {
